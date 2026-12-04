@@ -9,16 +9,30 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY pyproject.toml ./
 COPY src ./src
 
-RUN pip install --no-cache-dir .
+# rag = fastembed (hybrid retrieval). The old Gradio demo (ui extra) is left out to keep the image small.
+RUN pip install --no-cache-dir ".[rag]"
 
-ENV ASR_MODEL_SIZE=small \
+# Bake both models into the image so a cold start doesn't download anything:
+# Whisper base (int8, ~75 MB) and the bge-small embedding model (ONNX, ~130 MB).
+ENV FASTEMBED_CACHE_PATH=/app/models/fastembed
+RUN python -c "from faster_whisper import WhisperModel; WhisperModel('base', device='cpu', compute_type='int8')" \
+ && python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5')"
+
+ENV ASR_MODEL_SIZE=base \
+    LLM_PROVIDER=groq \
+    PORT=8000 \
     ASR_DEVICE=cpu \
     ASR_COMPUTE_TYPE=int8 \
+    MEETINGS_DIR=/data/meetings \
     PYTHONUNBUFFERED=1
+
+RUN mkdir -p /data/meetings
+VOLUME ["/data"]
 
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:' + __import__('os').environ.get('PORT', '8000') + '/health')" || exit 1
 
-CMD ["uvicorn", "asrserve.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Web app at /, API docs at /docs. Cloud Run sets PORT=8080; locally it stays 8000.
+CMD uvicorn asrserve.api.serve:app --host 0.0.0.0 --port ${PORT}

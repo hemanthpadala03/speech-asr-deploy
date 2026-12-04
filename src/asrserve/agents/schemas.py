@@ -12,8 +12,9 @@ ACTION_ITEMS_SCHEMA = {
                     "owner": {"type": "string"},
                     "due": {"type": ["string", "null"]},
                     "confidence": {"type": "string", "enum": ["high", "low"]},
+                    "timestamp": {"type": ["string", "null"]},
                 },
-                "required": ["task", "owner", "due", "confidence"],
+                "required": ["task", "owner", "due", "confidence", "timestamp"],
                 "additionalProperties": False,
             },
         }

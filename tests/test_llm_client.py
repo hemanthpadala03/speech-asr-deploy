@@ -2,7 +2,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from asrserve.agents.llm_client import AnthropicClient, GroqClient, OpenAIClient, build_client
+from asrserve.agents.llm_client import (
+    AnthropicClient,
+    GroqClient,
+    OpenAIClient,
+    build_client,
+)
 from asrserve.config import Settings
 
 

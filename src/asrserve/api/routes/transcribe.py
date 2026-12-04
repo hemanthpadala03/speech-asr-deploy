@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 
 from asrserve.api.deps import get_asr_dep
-from asrserve.api.schemas import TranscribeResponse
+from asrserve.api.schemas import Segment, TranscribeResponse
 from asrserve.inference.model import WhisperASR
 from asrserve.inference.postprocess import to_srt
 
@@ -28,4 +28,13 @@ async def transcribe(file: UploadFile, asr: WhisperASR = Depends(get_asr_dep)) -
     finally:
         Path(tmp_path).unlink(missing_ok=True)
 
-    return TranscribeResponse(text=result.text, language=result.language, srt=to_srt(result))
+    return TranscribeResponse(
+        text=result.text,
+        language=result.language,
+        srt=to_srt(result),
+        segments=[Segment(start=s.start, end=s.end, text=s.text) for s in result.segments],
+        duration=result.duration,
+        duration_after_vad=result.duration_after_vad,
+        asr_seconds=result.asr_seconds,
+        rtf=result.rtf,
+    )

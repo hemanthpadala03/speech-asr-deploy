@@ -7,9 +7,13 @@ services:
       - "8000:8000"
     env_file:
       - ../.env
+    environment:
+      MEETINGS_DIR: /data/meetings
     volumes:
-      - whisper-cache:/root/.cache/huggingface
+      - asrserve-data:/data                       # meetings and recordings survive restarts
+      - whisper-cache:/root/.cache/huggingface    # extra Whisper sizes downloaded at runtime
     restart: unless-stopped
 
 volumes:
+  asrserve-data:
   whisper-cache:

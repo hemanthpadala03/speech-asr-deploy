@@ -1,10 +1,21 @@
 from pydantic import BaseModel
 
 
+class Segment(BaseModel):
+    start: float
+    end: float
+    text: str
+
+
 class TranscribeResponse(BaseModel):
     text: str
     language: str
     srt: str
+    segments: list[Segment] = []
+    duration: float | None = None
+    duration_after_vad: float | None = None
+    asr_seconds: float | None = None
+    rtf: float | None = None
 
 
 class SummarizeRequest(BaseModel):

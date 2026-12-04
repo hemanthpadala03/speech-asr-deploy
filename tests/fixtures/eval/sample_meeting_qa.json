@@ -1,0 +1,18 @@
+{
+  "meeting": "sample-kickoff",
+  "note": "Gold answers for the sample meeting. 'gold' = start times (seconds) of the transcript lines that answer the question; 'expect' = words a correct answer must contain (any one of each inner list).",
+  "questions": [
+    {"q": "Who owns pulling the warehouse cost data?", "gold": [82, 90], "expect": [["James"]]},
+    {"q": "When is the cost data due?", "gold": [70, 82], "expect": [["Friday"]]},
+    {"q": "How much did costs rise once the new warehouse is excluded?", "gold": [48], "expect": [["11"]]},
+    {"q": "Does the 18% figure include the regional warehouse?", "gold": [35, 48], "expect": [["includes", "include", "yes", "Yes"]]},
+    {"q": "What hard constraint came from the CEO?", "gold": [120], "expect": [["headcount"]]},
+    {"q": "When will the first hypothesis map be reviewed?", "gold": [95], "expect": [["Wednesday"]]},
+    {"q": "How will the consultants treat the staffing constraint?", "gold": [135], "expect": [["design around", "explicit", "hard constraint"]]},
+    {"q": "What does the client want out of this engagement?", "gold": [0], "expect": [["18%", "fulfillment", "costs"]]},
+    {"q": "How has the quarter been for the client's team?", "gold": [150], "expect": [["hectic", "turnover"]]},
+    {"q": "How much of the cost increase should be recovered, and by when?", "gold": [0], "expect": [["half"], ["Q3"]]},
+    {"q": "Who is the analyst on the client side?", "gold": [90, 82], "expect": [["James"]]},
+    {"q": "What did Mike promise about meeting length?", "gold": [165], "expect": [["tight", "short", "time"]]}
+  ]
+}
