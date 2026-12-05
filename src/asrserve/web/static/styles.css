@@ -384,3 +384,14 @@ code { font-size: .88em; background: var(--paper); border: 1px solid var(--line)
   .blocks.animate .block, .pv-track i { transform: none; }
   .pv-q, .pv-steps li, .pv-a, .pv-foot, .pv-pin, .reveal-on-scroll { opacity: 1; transform: none; }
 }
+
+/* MCP connect section */
+.mcp-wrap { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: end; }
+.mcp-lede { margin-top: 14px; color: var(--muted); line-height: 1.65; max-width: 60ch; }
+.mcp-box { border: 1px solid var(--line); border-radius: 12px; padding: 20px; background: #fff; }
+.mcp-box label { font-size: 13px; font-weight: 600; }
+.mcp-row { display: flex; gap: 8px; margin-top: 8px; }
+.mcp-row input { flex: 1; min-width: 0; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); }
+.mcp-hint { margin-top: 10px; font-size: 13px; color: var(--muted); line-height: 1.55; }
+@media (max-width: 860px) { .mcp-wrap { grid-template-columns: 1fr; gap: 20px; } }
+.mcp-lede code { white-space: nowrap; }
