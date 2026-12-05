@@ -340,8 +340,8 @@ How to work:
   meetings for each item, and give every item a status (done, partly done, open, not mentioned) with evidence
   from both meetings.
 - For a question with several parts, search for each part.
-- Cite every fact with the timestamp of its transcript line: [01:22] for the current meeting, [M1 01:22] for any
-  other meeting. Only use timestamps that appear in tool results.
+- Cite every fact with the timestamp of its transcript line, in square brackets: [01:22] for the current meeting,
+  [M1 01:22] for any other meeting. Only use timestamps that appear in tool results.
 - Speaker names may be missing (no diarization). If people introduce themselves ("My name is Tom"), use that and cite it.
 - If the transcripts don't contain the answer, say so in one sentence.
 - If the user asks you to explain a concept that came up, first say what the meeting said about it (with citations),
@@ -350,7 +350,8 @@ How to work:
 - Call save_follow_up_draft only when the user asks for an email, draft or follow-up. Tell the user it was saved, not sent.
 """
 
-_BRACKET = re.compile(r"\[([^\[\]]{4,60})\]")
+# [01:22], [M1 01:22] and the full-width 【01:22】 some open-weights models (gpt-oss) prefer
+_BRACKET = re.compile(r"[\[【]([^\[\]【】]{4,60})[\]】]")
 _CITE_IN = re.compile(r"(?:\b(M\d+)\s*[,:]?\s+)?\b(\d{1,2}:\d{2}(?::\d{2})?)\b")
 
 

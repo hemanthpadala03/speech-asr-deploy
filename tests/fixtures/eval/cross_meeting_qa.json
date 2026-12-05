@@ -1,0 +1,10 @@
+{
+  "meeting": "sample-checkin",
+  "note": "Questions asked on the week-2 check-in (M2) that need the week-1 kickoff (M1) too. gold = start seconds of answering lines per meeting id; expect = words a correct answer must contain (any one of each inner list).",
+  "questions": [
+    {"q": "Did James deliver the cost data he promised at the kickoff?", "gold": {"sample-kickoff": [82], "sample-checkin": [12]}, "expect": [["eleven", "11", "partly", "not all", "missing", "november"]]},
+    {"q": "Is the hypothesis map agreed at the kickoff ready for the steering committee?", "gold": {"sample-kickoff": [95], "sample-checkin": [65]}, "expect": [["draft"]]},
+    {"q": "Was the headcount constraint from the kickoff respected?", "gold": {"sample-kickoff": [120], "sample-checkin": [75, 83]}, "expect": [["flat", "no headcount", "respected", "kept", "yes"]]},
+    {"q": "Which new action items came up since the kickoff?", "gold": {"sample-checkin": [91, 100, 108]}, "expect": [["carrier", "contract"]]}
+  ]
+}

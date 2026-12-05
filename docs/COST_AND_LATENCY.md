@@ -69,12 +69,20 @@ then a simple lookup, then the same lookup again.
 The accounting is checked by `tests/test_meetings_agent.py::test_usage_stats_measure_savings`.
 To see it on the live site: say "hi", ask a question twice, then open `/api/stats`.
 
-## Transcription cost (CPU, int8)
+## Transcription cost
 
-| Model | 239 s talk | Real-time factor | Silence skipped |
+Measured with `scripts/benchmark_suite.py` on an i5-12450H laptop (RTX 3050 4 GB), using the
+same 4-minute meeting:
+
+| Setup (Whisper base) | Processing | Real-time factor | Same words as baseline |
 |---|---|---|---|
-| Whisper base | 22.6 s | 0.095 | 5.5 s |
-| Whisper small | 67.3 s | 0.282 | 5.5 s |
+| Sequential, no VAD, beam 5 (baseline) | 20.4 s | 0.086 | 100% |
+| + voice activity detection (5.5 s of silence removed) | 20.9 s | 0.087 | 97.2% |
+| + batched ×8 | 12.3 s | 0.052 | 97.4% |
+| + batched ×8, beam 1 | 9.0 s | 0.038 | 97.4% |
+| GPU float16, batched ×8 | 2.1 s | 0.009 | 97.4% |
 
-The `transcription` section of `/api/stats` sums this up per workspace: audio minutes,
-processing minutes, average real-time factor and minutes of silence skipped.
+Quantization (73 LibriSpeech clips): int8 instead of float32 runs Whisper base 28% faster
+with 56% less memory, and Whisper small 34% faster with 68% less memory. The word error
+rate changes by at most 0.3 points. An earlier run the same day gave 31% / 52% and 32% / 69%,
+and 61% for batched + greedy decoding. Details are in [BENCHMARKS.md](BENCHMARKS.md).

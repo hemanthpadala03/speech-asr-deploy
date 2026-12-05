@@ -80,6 +80,11 @@ def test_hybrid_mode_uses_both_retrievers(sample):
     assert any("semantic" in h.matched_by for h in hits)
 
 
+def test_full_width_bracket_citations_are_recognised(sample):
+    cites = extract_citations("Headcount stays flat 【02:00】.", sample)
+    assert [(c["clock"], c["valid"]) for c in cites] == [("02:00", True)]
+
+
 def test_citations_are_checked_against_transcript(sample):
     cites = extract_citations("James sends data by Friday [01:22], [01:30]. Also [09:59].", sample)
     by_clock = {c["clock"]: c for c in cites}
