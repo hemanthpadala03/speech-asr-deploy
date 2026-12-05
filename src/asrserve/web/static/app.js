@@ -74,6 +74,17 @@
     const h = location.hash || "#/";
     const m = h.match(/^#\/m\/([\w-]+)(?:\?t=([\d.]+))?/);
     if (m) return openMeetingById(m[1], m[2] ? Number(m[2]) : null);
+    if (h === "#/benchmarks") {
+      $("viewLibrary").hidden = true;
+      $("viewMeeting").hidden = true;
+      $("viewBench").hidden = false;
+      $("audio").pause();
+      setNav("#/benchmarks");
+      document.title = "Benchmarks: asrserve";
+      window.scrollTo(0, 0);
+      window.asrBench?.show(api);
+      return;
+    }
     showLibrary();
     if (h === "#/how") $("how").scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth" });
     else window.scrollTo(0, 0);
@@ -198,6 +209,7 @@
   function showLibrary() {
     $("viewLibrary").hidden = false;
     $("viewMeeting").hidden = true;
+    $("viewBench").hidden = true;
     $("audio").pause();
     setNav(location.hash === "#/how" ? "#/how" : "#/");
     document.title = "asrserve: ask your meetings";
@@ -335,6 +347,7 @@
     const audioUrl = state.audio[m.id] || null;
     Object.assign(state, { meeting: m, history: [], cited: new Set(), activeSeg: null, loaded: {} });
     $("viewLibrary").hidden = true;
+    $("viewBench").hidden = true;
     $("viewMeeting").hidden = false;
     setNav(null);
     window.scrollTo(0, 0);
@@ -508,7 +521,7 @@
     return s
       .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
       .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\[([^\[\]]{4,60})\]/g, (whole, inner) => {
+      .replace(/[\[【]([^\[\]【】]{4,60})[\]】]/g, (whole, inner) => {
         const re = /(?:\b(M\d+)\s*[,:]?\s+)?\b(\d{1,2}:\d{2}(?::\d{2})?)\b/g;
         let ref = null, out = "", m;
         while ((m = re.exec(inner))) {

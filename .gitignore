@@ -32,3 +32,6 @@ data/
 
 # files parked for deletion
 _to_delete/
+
+# local benchmark run logs
+benchmarks_run.log

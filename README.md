@@ -5,7 +5,7 @@ tool-calling agent answers questions about it and about earlier meetings. Every
 claim in an answer cites the moment it was said, like `[01:22]` or `[M1 03:12]`,
 and every citation is checked against the transcript before you see it.
 
-**Live demo:** `https://<your-cloud-run-url>` (see [docs/DEPLOY.md](docs/DEPLOY.md))
+**Live demo:** https://asrserve-407294227048.europe-west1.run.app (see [docs/DEPLOY.md](docs/DEPLOY.md))
 
 ```
 audio ─► faster-whisper (int8, VAD, batched) ─► timestamped segments ─► meeting store (JSON)
@@ -58,15 +58,31 @@ later) and press **Check follow-ups**.
 ## Measure it
 
 ```bash
-pytest -q                                          # 69 tests, mocked, no network
-python scripts/eval_retrieval.py                   # recall@k / MRR of transcript search
-python scripts/eval_agent.py                       # agent: correctness, citations, latency (uses the LLM)
-python scripts/benchmark_asr.py talk.mp3           # Whisper: sequential vs VAD vs batched
+pip install -e ".[dev,rag,bench]"
+python scripts/benchmark_suite.py --audio meeting.mp3   # everything, about 20 min on a laptop
+pytest -q                                               # 74 tests, mocked, no network
 ```
 
-Keyword retrieval alone, on the 12-question gold set: recall@1 75%, recall@2 100%, MRR 0.88.
-Whisper base, int8, laptop CPU: a 239 s talk in 22.6 s (real-time factor 0.095).
-Whisper small: 67.3 s (0.28). See [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md).
+The suite measures:
+- Whisper tiny/base/small × int8/float32 (plus GPU if present): word error rate on LibriSpeech, speed, memory
+- silence skipping and batched decoding on a real meeting
+- keyword vs hybrid retrieval
+- the agent vs one-shot RAG
+- optionally, 4-bit / 8-bit / 16-bit local LLMs.
+
+Latest run (i5-12450H laptop, RTX 3050):
+
+| | Result |
+|---|---|
+| Whisper int8 vs float32 | 28% faster, 56% less memory, +0.2 pts WER (base) |
+| Batched decoding on a 4-min meeting | 56% faster on CPU, 90% faster on the GPU, 97% same words |
+| Hybrid vs keyword retrieval | recall@1 75% → 83%, MRR 0.88 → 0.92 |
+| Agent vs one-shot RAG | 94% vs 100% correct (88% in an earlier run), 94% exact-line citations, 4.3× tokens |
+| Small talk + answer cache | 54% fewer tokens on a typical three-question session |
+
+It writes `benchmarks/RESULTS.md` with CV-ready before → after numbers, and the data for the
+web app's **Benchmarks** page. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md), and the pandas +
+DuckDB notebook in `notebooks/`.
 
 ## Repository map
 
@@ -81,7 +97,8 @@ Whisper small: 67.3 s (0.28). See [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md).
 | `docker/` | Image with both models pre-downloaded, compose file |
 | `scripts/deploy_cloudrun.sh`, `cloudbuild*.yaml` | One-command deploy to Google Cloud Run, and continuous deployment on every push |
 | `infra/terraform/`, `automations/n8n/` | AWS ECS Fargate design and an n8n Slack workflow (designed, not applied) |
-| `docs/` | [Agent design](docs/AGENT.md), [cost and latency](docs/COST_AND_LATENCY.md), [deployment](docs/DEPLOY.md), [architecture](docs/ARCHITECTURE.md), [prompt engineering](docs/PROMPT_ENGINEERING.md), [runbook](docs/OPERATIONS_RUNBOOK.md) |
+| `src/asrserve/bench/`, `scripts/benchmark_suite.py`, `notebooks/` | Benchmark suite, eval workers, analysis notebook |
+| `docs/` | [Benchmarks](docs/BENCHMARKS.md), [agent design](docs/AGENT.md), [cost and latency](docs/COST_AND_LATENCY.md), [deployment](docs/DEPLOY.md), [architecture](docs/ARCHITECTURE.md), [prompt engineering](docs/PROMPT_ENGINEERING.md), [runbook](docs/OPERATIONS_RUNBOOK.md) |
 
 ## Configuration
 

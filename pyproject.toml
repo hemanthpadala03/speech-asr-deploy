@@ -24,6 +24,15 @@ dependencies = [
 ui = [
     "gradio>=4.44",
 ]
+bench = [
+    "psutil>=5.9",        # peak memory per configuration
+    "pyarrow>=14",        # reads the LibriSpeech test clips
+    "matplotlib>=3.8",    # charts in docs/images
+    "pandas>=2.1",        # analysis notebook
+    "duckdb>=1.0",        # SQL over benchmark results and usage logs
+    "nbformat>=5.9",
+    "ipykernel>=6.29",
+]
 rag = [
     "fastembed>=0.4",  # ONNX embeddings on CPU for hybrid retrieval; keyword-only without it
 ]

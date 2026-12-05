@@ -24,28 +24,10 @@ from asrserve.meetings.retrieval import FastEmbedder, MeetingIndex
 from asrserve.meetings.store import load_sample_meeting
 
 ROOT = Path(__file__).resolve().parent.parent
-QA = ROOT / "tests" / "fixtures" / "eval" / "sample_meeting_qa.json"
+# The logic lives in the package so the benchmark suite and tests share it.
+from asrserve.bench.retrieval_eval import QA, contains_gold, evaluate
 
-
-def contains_gold(hit, gold: list[float]) -> bool:
-    return any(hit.chunk.start <= g < max(hit.chunk.end, hit.chunk.start + 0.5) for g in gold)
-
-
-def evaluate(index: MeetingIndex, questions: list[dict], ks: list[int]) -> dict:
-    kmax = max(ks)
-    recall = dict.fromkeys(ks, 0)
-    rr = 0.0
-    misses = []
-    for item in questions:
-        ranked = index.ranked(item["q"], k=kmax)
-        first = next((i for i, h in enumerate(ranked, start=1) if contains_gold(h, item["gold"])), None)
-        rr += 1 / first if first else 0.0
-        for k in ks:
-            recall[k] += bool(first and first <= k)
-        if not first or first > 1:
-            misses.append((item["q"], first))
-    n = len(questions)
-    return {"recall": {k: v / n for k, v in recall.items()}, "mrr": rr / n, "misses": misses, "chunks": len(index.chunks)}
+__all__ = ["QA", "contains_gold", "evaluate"]
 
 
 def main() -> None:
