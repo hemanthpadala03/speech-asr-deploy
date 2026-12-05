@@ -49,8 +49,11 @@ jobs:
           context: .
           file: docker/Dockerfile
           push: ${{ startsWith(github.ref, 'refs/tags/v') }}
-          tags: |
-            ghcr.io/${{ github.repository }}:${{ github.ref_name }}
-            ghcr.io/${{ github.repository }}:latest
+          # Pull requests have refs like "1/merge", which aren't valid image tags,
+          # so registry tags are only used for version tags; otherwise a local tag.
+          tags: >-
+            ${{ startsWith(github.ref, 'refs/tags/v')
+                && format('ghcr.io/{0}:{1},ghcr.io/{0}:latest', github.repository, github.ref_name)
+                || 'asrserve:ci' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
