@@ -18,7 +18,11 @@ dependencies = [
     "prometheus-fastapi-instrumentator>=7.0",
     "prometheus-client>=0.20",
     "httpx>=0.27",
+    "mcp>=2.3,<3",  # MCP server: the meeting tools for Claude Desktop, Cursor, VS Code
 ]
+
+[project.scripts]
+asrserve-mcp = "asrserve.mcp_server:main"
 
 [project.optional-dependencies]
 ui = [

@@ -13,6 +13,8 @@ audio ─► faster-whisper (int8, VAD, batched) ─► timestamped segments ─
            question ─► agent loop ─► tools: search (BM25 + embeddings, RRF), read range,
                          │                  action items, summary, save draft
                          └─► answer + [mm:ss] citations, validated ─► web app (click to hear)
+
+           Claude / Cursor / VS Code ─► MCP (/mcp or stdio) ─► the same tools, read-only
 ```
 
 ## What it does
@@ -27,6 +29,9 @@ audio ─► faster-whisper (int8, VAD, batched) ─► timestamped segments ─
 - **Remember across meetings.** Meetings are numbered M1, M2… The agent can search all of
   them and check earlier action items against later meetings ("did James send the data he
   promised?"), citing both.
+- **Use it from Claude, Cursor or VS Code (MCP).** The same tools are also a Model Context
+  Protocol server: read-only, at `/mcp` on the live site or over stdio locally. The home page
+  shows each visitor a personal link. See [docs/MCP.md](docs/MCP.md).
 - **Hybrid retrieval.** BM25 for names and numbers plus a quantized ONNX embedding model
   (bge-small via fastembed) for paraphrases, merged with reciprocal rank fusion.
 - **Cheap by design.** Small talk never reaches the LLM. Repeated questions come from a cache
@@ -60,7 +65,7 @@ later) and press **Check follow-ups**.
 ```bash
 pip install -e ".[dev,rag,bench]"
 python scripts/benchmark_suite.py --audio meeting.mp3   # everything, about 20 min on a laptop
-pytest -q                                               # 74 tests, mocked, no network
+pytest -q                                               # 82 tests, mocked, no network
 ```
 
 The suite measures:
@@ -80,9 +85,37 @@ Latest run (i5-12450H laptop, RTX 3050):
 | Agent vs one-shot RAG | 94% vs 100% correct (88% in an earlier run), 94% exact-line citations, 4.3× tokens |
 | Small talk + answer cache | 54% fewer tokens on a typical three-question session |
 
-It writes `benchmarks/RESULTS.md` with CV-ready before → after numbers, and the data for the
-web app's **Benchmarks** page. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md), and the pandas +
-DuckDB notebook in `notebooks/`.
+It writes `benchmarks/RESULTS.md` with CV-ready before → after numbers, the charts below, and
+the data for the web app's **Benchmarks** page, which draws the same results as interactive
+charts. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md), and the pandas + DuckDB analysis in
+[`notebooks/benchmark_analysis.ipynb`](notebooks/benchmark_analysis.ipynb).
+
+### Results in charts
+
+**Quantization.** int8 weights cut processing time by a quarter to a third and memory by
+43–68%, with word error rate within 0.4 points of float32.
+
+![int8 vs float32 on CPU](docs/images/bench_quantization.png)
+
+**Speed vs accuracy.** Every Whisper configuration tested. Larger models make fewer errors;
+the GPU moves every model left, to 12–31× faster than real time.
+
+![Whisper speed vs accuracy](docs/images/bench_speed_vs_accuracy.png)
+
+**Decoding pipeline.** On a real 4-minute meeting, batched decoding with greedy search more
+than halves processing time on CPU while keeping 97% of the words identical.
+
+![Decoding settings on a real meeting](docs/images/bench_decoding.png)
+
+**Retrieval.** Adding embeddings to BM25 puts the right passage first more often.
+
+![Keyword vs hybrid retrieval](docs/images/bench_retrieval.png)
+
+**Agent vs one-shot RAG.** Equal quality on lookup questions within run-to-run noise; the agent
+costs about 4× the tokens, which is why simple questions are served from the cache or the
+small-talk shortcut.
+
+![Agent vs one-shot RAG](docs/images/bench_agent_vs_rag.png)
 
 ## Repository map
 
@@ -92,13 +125,14 @@ DuckDB notebook in `notebooks/`.
 | `src/asrserve/meetings/` | Meeting store (per-workspace JSON plus audio), chunking, BM25, embeddings, RRF, cross-meeting index |
 | `src/asrserve/agents/meeting_agent.py` | The agent loop, tools, guardrails, citation checking, retries on malformed tool calls |
 | `src/asrserve/agents/` | Provider-agnostic LLM client, versioned prompts, assistant config, prompt eval harness |
+| `src/asrserve/mcp_server.py` | MCP server: the meeting tools for Claude, Cursor and VS Code (stdio, or `/mcp` over HTTP) |
 | `src/asrserve/api/` | FastAPI: `/api/*` for the web app, plus the original `/transcribe` and `/agent/*` routes, `/health`, `/metrics` |
 | `src/asrserve/web/static/` | The web app: plain HTML, CSS and JavaScript, no build step |
 | `docker/` | Image with both models pre-downloaded, compose file |
 | `scripts/deploy_cloudrun.sh`, `cloudbuild*.yaml` | One-command deploy to Google Cloud Run, and continuous deployment on every push |
 | `infra/terraform/`, `automations/n8n/` | AWS ECS Fargate design and an n8n Slack workflow (designed, not applied) |
 | `src/asrserve/bench/`, `scripts/benchmark_suite.py`, `notebooks/` | Benchmark suite, eval workers, analysis notebook |
-| `docs/` | [Benchmarks](docs/BENCHMARKS.md), [agent design](docs/AGENT.md), [cost and latency](docs/COST_AND_LATENCY.md), [deployment](docs/DEPLOY.md), [architecture](docs/ARCHITECTURE.md), [prompt engineering](docs/PROMPT_ENGINEERING.md), [runbook](docs/OPERATIONS_RUNBOOK.md) |
+| `docs/` | [Benchmarks](docs/BENCHMARKS.md), [agent design](docs/AGENT.md), [MCP server](docs/MCP.md), [cost and latency](docs/COST_AND_LATENCY.md), [deployment](docs/DEPLOY.md), [architecture](docs/ARCHITECTURE.md), [prompt engineering](docs/PROMPT_ENGINEERING.md), [runbook](docs/OPERATIONS_RUNBOOK.md) |
 
 ## Configuration
 

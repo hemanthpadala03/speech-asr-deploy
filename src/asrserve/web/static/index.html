@@ -160,6 +160,24 @@
           </ol>
         </div>
       </section>
+
+      <section class="section" id="mcp" aria-labelledby="mcpTitle">
+        <div class="container mcp-wrap">
+          <div>
+            <p class="eyebrow">MCP server</p>
+            <h2 id="mcpTitle" class="section-title">Ask your meetings from Claude Desktop or Cursor</h2>
+            <p class="mcp-lede">The same search and transcript tools the agent uses here are also an MCP server. Add the link to any MCP client and its model can list your meetings, search them, read around a timestamp and pull action items, citing lines like <code>[M2 01:22]</code>. Read-only: nothing can be uploaded, changed or sent.</p>
+          </div>
+          <div class="mcp-box">
+            <label for="mcpUrl">Your MCP link (it opens this browser's meetings)</label>
+            <div class="mcp-row">
+              <input id="mcpUrl" readonly value="" aria-describedby="mcpHint">
+              <button class="btn btn-primary" id="mcpCopy" type="button">Copy link</button>
+            </div>
+            <p class="mcp-hint" id="mcpHint">Claude: Settings → Connectors → Add custom connector, paste the link. Cursor or VS Code: add it as a remote MCP server. Anyone with the link can read these meetings.</p>
+          </div>
+        </div>
+      </section>
     </div>
 
     <!-- ============================================================ BENCHMARKS -->
@@ -184,12 +202,12 @@ python scripts/benchmark_suite.py --audio path/to/meeting.mp3</pre>
           <table class="bench-table" id="benchHeadTable"></table>
         </section>
         <div class="bench-grid">
-          <section class="bench-card" id="cardSpeedAcc" hidden><h3>Whisper: speed vs accuracy</h3><p class="bench-note">Lower left is better. Green: int8 on CPU, black: float32 on CPU, amber: GPU. Hover a point for its model.</p><div class="chart-box"><canvas id="chSpeedAcc"></canvas></div></section>
-          <section class="bench-card" id="cardQuant" hidden><h3>int8 vs float32</h3><p class="bench-note">Same model, same clips. Processing time and memory.</p><div class="chart-box"><canvas id="chQuant"></canvas></div></section>
+          <section class="bench-card" id="cardSpeedAcc" hidden><h3>Whisper: speed vs accuracy</h3><p class="bench-note">Lower left is better. Green circles: int8 on CPU, orange squares: float32 on CPU, violet triangles: GPU. Hover a point for its model.</p><div class="chart-box"><canvas id="chSpeedAcc"></canvas></div></section>
+          <section class="bench-card" id="cardQuant" hidden><h3>int8 vs float32</h3><p class="bench-note">Same model, same clips. Processing time, then memory. Hover a bar for the change.</p><div class="chart-box"><canvas id="chQuant"></canvas></div><div class="chart-box" id="chQuantMemBox" hidden><canvas id="chQuantMem"></canvas></div></section>
           <section class="bench-card" id="cardDecoding" hidden><h3>Decoding settings on a real meeting</h3><p class="bench-note" id="decNote"></p><div class="chart-box"><canvas id="chDecoding"></canvas></div></section>
           <section class="bench-card" id="cardRetrieval" hidden><h3>Retrieval: keyword vs hybrid</h3><p class="bench-note">Share of gold questions whose answer is in the top k passages.</p><div class="chart-box"><canvas id="chRetrieval"></canvas></div></section>
           <section class="bench-card" id="cardAgent" hidden><h3>Agent vs one-shot RAG</h3><p class="bench-note" id="agentNote"></p><div class="chart-box"><canvas id="chAgent"></canvas></div></section>
-          <section class="bench-card" id="cardLlm" hidden><h3>Local LLM: 4-bit vs 8-bit vs 16-bit</h3><p class="bench-note" id="llmNote"></p><div class="chart-box"><canvas id="chLlm"></canvas></div></section>
+          <section class="bench-card" id="cardLlm" hidden><h3>Local LLM: 4-bit vs 8-bit vs 16-bit</h3><p class="bench-note" id="llmNote"></p><div class="chart-box"><canvas id="chLlm"></canvas></div><div class="chart-box" id="chLlmAccBox" hidden><canvas id="chLlmAcc"></canvas></div></section>
           <section class="bench-card" id="cardUsage" hidden><h3>Live: how questions were answered</h3><p class="bench-note" id="usageNote"></p><div class="chart-box"><canvas id="chUsage"></canvas></div></section>
         </div>
         <section id="benchTables" class="bench-block" hidden>

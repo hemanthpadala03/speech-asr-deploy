@@ -3,7 +3,8 @@
 (() => {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const C = { jade: "#0b7a5f", sage: "#45b38f", mint: "#9ad7c2", ink: "#26302c", amber: "#e9a23b", grey: "#cfd5d1", muted: "#5d6863" };
+  // before / after / third: the same validated colours as the README charts (scripts/benchmark_suite.py)
+  const C = { before: "#e8833a", after: "#0b8f6c", third: "#6a4ce2", jade: "#0b7a5f", mint: "#9ad7c2", ink: "#26302c", muted: "#5d6863" };
   const charts = {};
   let chartLib = null;
 
@@ -82,12 +83,12 @@
     const ok = rows.filter((r) => r.ok && r.wer != null);
     if (!ok.length) return;
     show("cardSpeedAcc");
-    const color = (r) => (r.device === "cuda" ? C.amber : r.compute_type === "int8" ? C.jade : C.ink);
+    const color = (r) => (r.device === "cuda" ? C.third : r.compute_type === "int8" ? C.after : C.before);
     draw("chSpeedAcc", {
       type: "scatter",
-      data: { datasets: ok.map((r) => ({ label: `${r.model} ${r.compute_type}${r.device === "cuda" ? " GPU" : ""}`, data: [{ x: r.rtf, y: +(r.wer * 100).toFixed(2) }], backgroundColor: color(r), pointRadius: 7 })) },
+      data: { datasets: ok.map((r) => ({ label: `${r.model} ${r.compute_type}${r.device === "cuda" ? " GPU" : ""}`, data: [{ x: r.rtf, y: +(r.wer * 100).toFixed(2) }], backgroundColor: color(r), borderColor: "#fff", borderWidth: 2, pointRadius: 7, pointHoverRadius: 9, pointStyle: r.device === "cuda" ? "triangle" : r.compute_type === "int8" ? "circle" : "rect" })) },
       options: {
-        scales: { x: { title: { display: true, text: "Real-time factor (lower = faster)" }, beginAtZero: true }, y: { title: { display: true, text: "Word error rate (%)" }, beginAtZero: true } },
+        scales: { x: { type: "logarithmic", ticks: { maxRotation: 0, autoSkip: false, callback: (v) => ([0.02, 0.05, 0.1, 0.2, 0.5, 1, 2].some((t) => Math.abs(t - v) < 1e-9) ? v : "") }, title: { display: true, text: "Real-time factor, log scale (lower = faster)" } }, y: { title: { display: true, text: "Word error rate (%)" }, beginAtZero: true } },
         plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: WER ${c.parsed.y}%, RTF ${c.parsed.x}` } } },
       },
     });
@@ -96,22 +97,22 @@
   function quant(rows) {
     const models = [...new Set(rows.filter((r) => r.ok && r.device === "cpu").map((r) => r.model))];
     const get = (m, ct, key) => rows.find((r) => r.ok && r.model === m && r.compute_type === ct && r.device === "cpu")?.[key] ?? null;
-    if (!models.length || !models.some((m) => get(m, "float32", "asr_s") != null)) return;
+    if (!models.length || !models.some((m) => get(m, "float32", "rtf") != null)) return;
     show("cardQuant");
-    const hasMem = models.some((m) => get(m, "int8", "model_memory_mb") != null);
-    const datasets = [
-      { label: "int8 time (s)", data: models.map((m) => get(m, "int8", "asr_s")), backgroundColor: C.jade, yAxisID: "y" },
-      { label: "float32 time (s)", data: models.map((m) => get(m, "float32", "asr_s")), backgroundColor: C.grey, yAxisID: "y" },
+    const labels = models.map((m) => `Whisper ${m}`);
+    const pair = (key) => [
+      { label: "float32", data: models.map((m) => get(m, "float32", key)), backgroundColor: C.before, borderRadius: 4 },
+      { label: "int8", data: models.map((m) => get(m, "int8", key)), backgroundColor: C.after, borderRadius: 4 },
     ];
-    if (hasMem) {
-      datasets.push({ label: "int8 memory (MB)", data: models.map((m) => get(m, "int8", "model_memory_mb")), type: "line", borderColor: C.amber, backgroundColor: C.amber, yAxisID: "y1" });
-      datasets.push({ label: "float32 memory (MB)", data: models.map((m) => get(m, "float32", "model_memory_mb")), type: "line", borderColor: C.ink, backgroundColor: C.ink, borderDash: [4, 4], yAxisID: "y1" });
+    const change = (key) => (c) => {
+      const m = models[c.dataIndex], f = get(m, "float32", key), q = get(m, "int8", key);
+      return `${c.dataset.label}: ${c.parsed.y}${c.datasetIndex === 1 && f ? ` (${signed((100 * (q - f)) / f)} vs float32)` : ""}`;
+    };
+    draw("chQuant", { type: "bar", data: { labels, datasets: pair("rtf") }, options: { plugins: { tooltip: { callbacks: { label: change("rtf") } } }, scales: { y: { beginAtZero: true, title: { display: true, text: "Real-time factor (lower = faster)" } } } } });
+    if (models.some((m) => get(m, "int8", "model_memory_mb") != null)) {
+      $("chQuantMemBox").hidden = false;
+      draw("chQuantMem", { type: "bar", data: { labels, datasets: pair("model_memory_mb") }, options: { plugins: { tooltip: { callbacks: { label: change("model_memory_mb") } } }, scales: { y: { beginAtZero: true, title: { display: true, text: "Memory (MB)" } } } } });
     }
-    draw("chQuant", {
-      type: "bar",
-      data: { labels: models.map((m) => `Whisper ${m}`), datasets },
-      options: { scales: { y: { beginAtZero: true, title: { display: true, text: "Processing time (s)" } }, ...(hasMem ? { y1: { beginAtZero: true, position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "Memory (MB)" } } } : {}) } },
-    });
   }
 
   function decoding(dec) {
@@ -121,7 +122,7 @@
     $("decNote").textContent = `Whisper ${dec.model} on ${dec.audio} (${num(ok[0].audio_s, 0)} s of audio). Agreement = share of words identical to the baseline transcript.`;
     draw("chDecoding", {
       type: "bar",
-      data: { labels: ok.map((r) => r.label), datasets: [{ label: "Processing time (s)", data: ok.map((r) => r.asr_s), backgroundColor: ok.map((r, i) => (i === 0 ? C.grey : C.jade)) }] },
+      data: { labels: ok.map((r) => r.label), datasets: [{ label: "Processing time (s)", data: ok.map((r) => r.asr_s), backgroundColor: ok.map((r, i) => (i === 0 ? C.before : C.after)), borderRadius: 4 }] },
       options: {
         indexAxis: "y",
         plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => { const r = ok[c.dataIndex]; return `${r.asr_s} s, ${signed(r.time_change_pct)} vs baseline, ${pct(r.agreement_with_baseline, 1)} agreement`; } } } },
@@ -135,8 +136,8 @@
     show("cardRetrieval");
     const ks = ["1", "2", "4"];
     const rec = (r) => ks.map((k) => +(((r.recall[k] ?? r.recall[+k]) || 0) * 100).toFixed(1));
-    const datasets = [{ label: `Keyword (MRR ${num(ret.keyword.mrr, 2)})`, data: rec(ret.keyword), backgroundColor: C.grey }];
-    if (ret.hybrid) datasets.push({ label: `Hybrid (MRR ${num(ret.hybrid.mrr, 2)})`, data: rec(ret.hybrid), backgroundColor: C.jade });
+    const datasets = [{ label: `Keyword (MRR ${num(ret.keyword.mrr, 2)})`, data: rec(ret.keyword), backgroundColor: C.before, borderRadius: 4 }];
+    if (ret.hybrid) datasets.push({ label: `Hybrid (MRR ${num(ret.hybrid.mrr, 2)})`, data: rec(ret.hybrid), backgroundColor: C.after, borderRadius: 4 });
     draw("chRetrieval", { type: "bar", data: { labels: ks.map((k) => `recall@${k}`), datasets }, options: { scales: { y: { beginAtZero: true, max: 100, title: { display: true, text: "%" } } } } });
   }
 
@@ -145,8 +146,8 @@
     show("cardAgent");
     const metrics = [["Correct", (s) => s.all.correct], ["Cross-meeting correct", (s) => s.cross_meeting.correct], ["Cites the right line", (s) => s.all.cited_gold], ["Citations valid", (s) => s.all.grounded]];
     const ds = [];
-    if (ag.rag) ds.push({ label: "One-shot RAG", data: metrics.map(([, f]) => +((f(ag.rag.summary) || 0) * 100).toFixed(1)), backgroundColor: C.grey });
-    if (ag.agent) ds.push({ label: "Agent", data: metrics.map(([, f]) => +((f(ag.agent.summary) || 0) * 100).toFixed(1)), backgroundColor: C.jade });
+    if (ag.rag) ds.push({ label: "One-shot RAG", data: metrics.map(([, f]) => +((f(ag.rag.summary) || 0) * 100).toFixed(1)), backgroundColor: C.before, borderRadius: 4 });
+    if (ag.agent) ds.push({ label: "Agent", data: metrics.map(([, f]) => +((f(ag.agent.summary) || 0) * 100).toFixed(1)), backgroundColor: C.after, borderRadius: 4 });
     const a = ag.agent?.summary.all, r = ag.rag?.summary.all;
     $("agentNote").textContent = `${ag.model}, ${a?.questions || r?.questions} questions. Median time ${r ? `${r.median_latency_s} s RAG` : ""}${a && r ? " vs " : ""}${a ? `${a.median_latency_s} s agent` : ""}; tokens ${r ? r.mean_tokens : ""}${a && r ? " vs " : ""}${a ? a.mean_tokens : ""} per question.`;
     draw("chAgent", { type: "bar", data: { labels: metrics.map(([l]) => l), datasets: ds }, options: { scales: { y: { beginAtZero: true, max: 100, title: { display: true, text: "%" } } } } });
@@ -157,17 +158,11 @@
     if (!ok.length) return;
     show("cardLlm");
     $("llmNote").textContent = `${lq.model}: ${lq.task}. Files ${ok.map((r) => `${r.quant} ${r.file_gb} GB`).join(", ")}.`;
-    draw("chLlm", {
-      type: "bar",
-      data: {
-        labels: ok.map((r) => r.quant),
-        datasets: [
-          { label: "Tokens per second", data: ok.map((r) => r.tokens_per_s), backgroundColor: C.jade, yAxisID: "y" },
-          { label: "Accuracy (%)", data: ok.map((r) => +(r.accuracy * 100).toFixed(1)), type: "line", borderColor: C.amber, backgroundColor: C.amber, yAxisID: "y1" },
-        ],
-      },
-      options: { scales: { y: { beginAtZero: true, title: { display: true, text: "Tokens/s" } }, y1: { beginAtZero: true, max: 100, position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "Accuracy (%)" } } } },
-    });
+    const colors = ok.map((r) => (r.quant === "Q4_K_M" ? C.after : r.quant === "Q8_0" ? C.third : C.before));
+    const labels = ok.map((r) => r.quant);
+    draw("chLlm", { type: "bar", data: { labels, datasets: [{ label: "Tokens per second", data: ok.map((r) => r.tokens_per_s), backgroundColor: colors, borderRadius: 4 }] }, options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, title: { display: true, text: "Tokens per second" } } } } });
+    $("chLlmAccBox").hidden = false;
+    draw("chLlmAcc", { type: "bar", data: { labels, datasets: [{ label: "Accuracy (%)", data: ok.map((r) => +(r.accuracy * 100).toFixed(1)), backgroundColor: colors, borderRadius: 4 }] }, options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, max: 100, title: { display: true, text: "Accuracy on gold questions (%)" } } } } });
   }
 
   function usage(st) {

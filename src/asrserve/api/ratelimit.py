@@ -52,3 +52,4 @@ def client_ip(request: Request) -> str:
 
 uploads = RateLimiter("uploads")
 questions = RateLimiter("questions")
+mcp_calls = RateLimiter("MCP tool calls")

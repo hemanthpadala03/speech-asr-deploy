@@ -476,41 +476,178 @@ def write_report(results: dict) -> Path:
     return path
 
 
+BEFORE, AFTER, THIRD = "#e8833a", "#0b8f6c", "#6a4ce2"  # baseline, improved, third series (validated pair/trio)
+INK, MUTED, GRID = "#18201d", "#5d6863", "#e6e9e7"
+
+
+def _style(plt) -> None:
+    plt.rcParams.update({
+        "figure.facecolor": "white", "axes.facecolor": "white", "savefig.facecolor": "white",
+        "axes.edgecolor": GRID, "axes.labelcolor": MUTED, "axes.titlecolor": INK, "axes.titlesize": 12,
+        "axes.titleweight": "bold", "axes.titlelocation": "left", "axes.titlepad": 10,
+        "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True, "axes.axisbelow": True,
+        "grid.color": GRID, "grid.linewidth": 0.8, "xtick.color": MUTED, "ytick.color": MUTED,
+        "font.size": 9.5, "legend.frameon": False, "legend.fontsize": 9,
+    })
+
+
+def _bar_labels(ax, bars, fmt) -> None:
+    for bar in bars:
+        ax.annotate(fmt(bar.get_height()), (bar.get_x() + bar.get_width() / 2, bar.get_height()), xytext=(0, 3),
+                    textcoords="offset points", ha="center", va="bottom", fontsize=8.5, color=INK)
+
+
 def write_charts(results: dict) -> list[Path]:
     try:
         import matplotlib
 
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
+        import numpy as np
     except ImportError:
         return []
+    _style(plt)
     CHART_DIR.mkdir(parents=True, exist_ok=True)
-    made = []
+    made: list[Path] = []
+
+    def save_fig(fig, name: str) -> None:
+        made.append(CHART_DIR / name)
+        fig.tight_layout()
+        fig.savefig(made[-1], dpi=160)
+        plt.close(fig)
+
     rows = [r for r in results.get("asr_accuracy", {}).get("rows", []) if r.get("ok")]
     if rows:
-        fig, ax = plt.subplots(figsize=(7, 4.5))
-        for r in rows:
-            ax.scatter(r["rtf"], r["wer"] * 100, s=60)
-            ax.annotate(f"{r['model']} {r['compute_type']}{' GPU' if r['device'] == 'cuda' else ''}", (r["rtf"], r["wer"] * 100),
-                        textcoords="offset points", xytext=(6, 4), fontsize=8)
-        ax.set_xlabel("Real-time factor (lower is faster)")
+        # 1. speed vs accuracy: every configuration, labelled directly
+        fig, ax = plt.subplots(figsize=(7.5, 4.6))
+        groups = [("CPU int8", lambda r: r["device"] == "cpu" and r["compute_type"] == "int8", AFTER, "o"),
+                  ("CPU float32", lambda r: r["device"] == "cpu" and r["compute_type"] == "float32", BEFORE, "s"),
+                  ("GPU (float16 / int8_float16)", lambda r: r["device"] == "cuda", THIRD, "^")]
+        for label, keep, color, marker in groups:
+            g = [r for r in rows if keep(r)]
+            if not g:
+                continue
+            ax.scatter([r["rtf"] for r in g], [r["wer"] * 100 for r in g], s=70, color=color, marker=marker,
+                       edgecolor="white", linewidth=1.5, label=label, zorder=3)
+            for r in g:
+                tag = r["model"] + ("" if r["device"] == "cpu" else f" {r['compute_type'].replace('int8_float16', 'i8f16').replace('float16', 'f16')}")
+                ax.annotate(tag, (r["rtf"], r["wer"] * 100), xytext=(6, 3), textcoords="offset points", fontsize=8, color=INK)
+        ax.set_xscale("log")
+        ax.set_xlabel("Real-time factor, log scale (lower = faster)")
         ax.set_ylabel("Word error rate (%)")
-        ax.set_title("Whisper: speed vs accuracy")
-        ax.grid(alpha=0.3)
-        made.append(CHART_DIR / "bench_speed_vs_accuracy.png")
-        fig.tight_layout()
-        fig.savefig(made[-1], dpi=150)
-        plt.close(fig)
+        ax.set_title("Whisper: speed vs accuracy (73 LibriSpeech clips)")
+        ax.legend(loc="upper right")
+        save_fig(fig, "bench_speed_vs_accuracy.png")
+
+        # 2. int8 vs float32 on CPU: time and memory as two panels (never two y-axes)
+        cpu = {(r["model"], r["compute_type"]): r for r in rows if r["device"] == "cpu"}
+        models = [m for m in ("tiny", "base", "small") if (m, "int8") in cpu and (m, "float32") in cpu]
+        if models:
+            fig, axes = plt.subplots(1, 2, figsize=(9, 3.8))
+            x = np.arange(len(models))
+            w = 0.38
+            for ax, key, title, unit in ((axes[0], "rtf", "Processing time (real-time factor)", ""), (axes[1], "model_memory_mb", "Memory (MB)", " MB")):
+                f32 = [cpu[(m, "float32")].get(key) or 0 for m in models]
+                q8 = [cpu[(m, "int8")].get(key) or 0 for m in models]
+                b1 = ax.bar(x - w / 2, f32, w, color=BEFORE, label="float32", edgecolor="white", linewidth=1.5)
+                b2 = ax.bar(x + w / 2, q8, w, color=AFTER, label="int8", edgecolor="white", linewidth=1.5)
+                fmt = (lambda v: f"{v:.2f}") if key == "rtf" else (lambda v: f"{v:,.0f}")
+                _bar_labels(ax, b1, fmt)
+                for bar, a, b in zip(b2, q8, f32, strict=True):
+                    ax.annotate(f"{fmt(a)}\n{100 * (a - b) / b:+.0f}%" if b else fmt(a), (bar.get_x() + bar.get_width() / 2, a),
+                                xytext=(0, 3), textcoords="offset points", ha="center", va="bottom", fontsize=8.5, color=INK)
+                ax.set_xticks(x, [f"Whisper {m}" for m in models])
+                ax.set_title(title)
+                ax.set_ylim(0, max(f32 + q8) * 1.3)
+                ax.grid(axis="x", visible=False)
+            axes[0].legend(loc="upper left")
+            fig.suptitle("int8 vs float32 on CPU: same model, same clips", x=0.01, ha="left", fontsize=12, fontweight="bold", color=INK)
+            save_fig(fig, "bench_quantization.png")
+
     dec = [r for r in results.get("asr_decoding", {}).get("rows", []) if r.get("ok")]
     if dec:
-        fig, ax = plt.subplots(figsize=(7, 3.8))
-        ax.barh([r["label"] for r in dec][::-1], [r["asr_s"] for r in dec][::-1], color="#0b7a5f")
-        ax.set_xlabel("Processing time (s)")
-        ax.set_title("Decoding settings on a real meeting")
-        made.append(CHART_DIR / "bench_decoding.png")
-        fig.tight_layout()
-        fig.savefig(made[-1], dpi=150)
-        plt.close(fig)
+        # 3. decoding pipeline on the real meeting
+        fig, ax = plt.subplots(figsize=(8, 3.6))
+        labels = [r["label"].replace("Baseline: ", "Baseline\n") for r in dec][::-1]
+        vals = [r["asr_s"] for r in dec][::-1]
+        colors = [BEFORE if i == 0 else AFTER for i in range(len(dec))][::-1]
+        bars = ax.barh(labels, vals, color=colors, edgecolor="white", linewidth=1.5, height=0.62)
+        for bar, r in zip(bars, dec[::-1], strict=True):
+            change = "" if not r.get("time_change_pct") else f"  ({r['time_change_pct']:+.0f}%)"
+            ax.annotate(f"{r['asr_s']:.1f} s{change}", (bar.get_width(), bar.get_y() + bar.get_height() / 2),
+                        xytext=(4, 0), textcoords="offset points", va="center", fontsize=8.5, color=INK)
+        ax.set_xlim(0, max(vals) * 1.3)
+        ax.set_xlabel(f"Processing time (s) for {dec[0]['audio_s']:.0f} s of audio")
+        ax.set_title("Decoding settings on a real 4-minute meeting (Whisper base)")
+        ax.grid(axis="y", visible=False)
+        save_fig(fig, "bench_decoding.png")
+
+    ret = results.get("retrieval", {})
+    if ret.get("keyword") and ret.get("hybrid"):
+        # 4. retrieval
+        ks = ["1", "2", "4"]
+        rec = lambda r: [100 * float(r["recall"].get(k, r["recall"].get(int(k), 0)) or 0) for k in ks]
+        fig, ax = plt.subplots(figsize=(7.5, 4))
+        x = np.arange(len(ks))
+        w = 0.38
+        b1 = ax.bar(x - w / 2, rec(ret["keyword"]), w, color=BEFORE, edgecolor="white", linewidth=1.5, label=f"Keyword BM25 (MRR {ret['keyword']['mrr']:.2f})")
+        b2 = ax.bar(x + w / 2, rec(ret["hybrid"]), w, color=AFTER, edgecolor="white", linewidth=1.5, label=f"Hybrid BM25 + embeddings (MRR {ret['hybrid']['mrr']:.2f})")
+        _bar_labels(ax, b1, lambda v: f"{v:.0f}%")
+        _bar_labels(ax, b2, lambda v: f"{v:.0f}%")
+        ax.set_xticks(x, [f"recall@{k}" for k in ks])
+        ax.set_ylim(0, 125)
+        ax.set_yticks([0, 25, 50, 75, 100])
+        ax.set_ylabel("Gold answer in top k (%)")
+        ax.set_title("Retrieval: keyword vs hybrid (12 gold questions)")
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncols=2)
+        ax.grid(axis="x", visible=False)
+        save_fig(fig, "bench_retrieval.png")
+
+    ag = results.get("agent", {})
+    if ag.get("agent") and ag.get("rag"):
+        # 5. agent vs RAG: quality panel + cost panel
+        sa, sr = ag["agent"]["summary"], ag["rag"]["summary"]
+        metrics = [("Correct", lambda s: s["all"]["correct"]), ("Cross-meeting\ncorrect", lambda s: s["cross_meeting"]["correct"]),
+                   ("Cites the\ngold line", lambda s: s["all"]["cited_gold"]), ("Citations\nvalid", lambda s: s["all"]["grounded"])]
+        fig, (ax, ax2) = plt.subplots(1, 2, figsize=(10, 3.8), gridspec_kw={"width_ratios": [2.2, 1]})
+        x = np.arange(len(metrics))
+        w = 0.38
+        b1 = ax.bar(x - w / 2, [100 * (f(sr) or 0) for _, f in metrics], w, color=BEFORE, edgecolor="white", linewidth=1.5, label="One-shot RAG")
+        b2 = ax.bar(x + w / 2, [100 * (f(sa) or 0) for _, f in metrics], w, color=AFTER, edgecolor="white", linewidth=1.5, label="Tool-calling agent")
+        _bar_labels(ax, b1, lambda v: f"{v:.0f}%")
+        _bar_labels(ax, b2, lambda v: f"{v:.0f}%")
+        ax.set_xticks(x, [m for m, _ in metrics])
+        ax.set_ylim(0, 125)
+        ax.set_yticks([0, 25, 50, 75, 100])
+        ax.set_title(f"Quality ({sa['all']['questions']} gold questions)")
+        ax.legend(loc="upper left", ncols=2)
+        ax.grid(axis="x", visible=False)
+        toks = [sr["all"]["mean_tokens"], sa["all"]["mean_tokens"]]
+        b = ax2.bar(["RAG", "Agent"], toks, color=[BEFORE, AFTER], edgecolor="white", linewidth=1.5, width=0.55)
+        _bar_labels(ax2, b, lambda v: f"{v:,.0f}")
+        ax2.set_ylim(0, max(toks) * 1.25)
+        ax2.set_title("Cost: tokens per question")
+        ax2.grid(axis="x", visible=False)
+        fig.suptitle(f"Agent vs one-shot RAG ({ag.get('model', '').split('/')[-1]})", x=0.01, ha="left", fontsize=12, fontweight="bold", color=INK)
+        save_fig(fig, "bench_agent_vs_rag.png")
+
+    lq = [r for r in results.get("llm_quant", {}).get("rows", []) if r.get("ok")]
+    if lq:
+        # 6. local LLM quantization: three small panels
+        fig, axes = plt.subplots(1, 3, figsize=(10, 3.4))
+        names = [r["quant"] for r in lq]
+        colors = [AFTER if n == "Q4_K_M" else THIRD if n == "Q8_0" else BEFORE for n in names]
+        for ax, key, title, fmt in ((axes[0], "file_gb", "Model size (GB)", lambda v: f"{v:.2f}"),
+                                    (axes[1], "tokens_per_s", "Generation speed (tokens/s)", lambda v: f"{v:.1f}"),
+                                    (axes[2], "accuracy", "Accuracy on gold questions (%)", lambda v: f"{v:.0f}%")):
+            vals = [(r.get(key) or 0) * (100 if key == "accuracy" else 1) for r in lq]
+            b = ax.bar(names, vals, color=colors, edgecolor="white", linewidth=1.5, width=0.6)
+            _bar_labels(ax, b, fmt)
+            ax.set_ylim(0, max(vals) * 1.25 if max(vals) else 1)
+            ax.set_title(title, fontsize=10.5)
+            ax.grid(axis="x", visible=False)
+        fig.suptitle(f"Local LLM quantization: {results['llm_quant'].get('model', '')}", x=0.01, ha="left", fontsize=12, fontweight="bold", color=INK)
+        save_fig(fig, "bench_llm_quant.png")
     return made
 
 

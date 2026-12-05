@@ -59,6 +59,19 @@
   })();
   const withWs = (url) => `${url}${url.includes("?") ? "&" : "?"}ws=${encodeURIComponent(workspace)}`;
 
+  // MCP link for this browser's workspace (see src/asrserve/mcp_server.py).
+  (() => {
+    const input = document.getElementById("mcpUrl"), btn = document.getElementById("mcpCopy");
+    if (!input || !btn) return;
+    const url = `${location.origin}/mcp${workspace === "default" ? "" : `?ws=${encodeURIComponent(workspace)}`}`;
+    input.value = url;
+    btn.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(url); } catch { input.select(); document.execCommand?.("copy"); }
+      btn.textContent = "Copied";
+      setTimeout(() => { btn.textContent = "Copy link"; }, 1600);
+    });
+  })();
+
   async function api(path, opts = {}) {
     const res = await fetch(path, { ...opts, headers: { "X-Workspace": workspace, ...(opts.headers || {}) } });
     if (!res.ok) {
