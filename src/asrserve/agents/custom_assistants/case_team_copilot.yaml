@@ -43,5 +43,5 @@ tasks:
     prompt_template: meeting_summary_v2
     schema: null
   extract_action_items:
-    prompt_template: action_items_v1
+    prompt_template: action_items_v2  # v2 adds a timestamp per item
     schema: ACTION_ITEMS_SCHEMA

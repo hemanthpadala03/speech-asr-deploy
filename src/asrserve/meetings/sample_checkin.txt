@@ -1,0 +1,25 @@
+[00:00] Mike (Consultant): Thanks for joining. Quick check-in before Wednesday's steering committee. Let's go through what we agreed at the kickoff.
+
+[00:12] James (Client, Analyst): The warehouse cost data is in. I sent eleven of the twelve months on Monday. November is still missing because finance hasn't closed the month yet.
+
+[00:28] Mike: That's fine for a first cut. Can you send November as soon as finance closes it?
+
+[00:34] James: Yes, finance promised it by the 15th. I'll forward it the same day.
+
+[00:42] Priya (Consultant, Associate): I've started on the hypothesis map. The biggest driver so far is express shipping. It went from 9% of orders to 21% after the new returns policy.
+
+[00:58] Sarah: That matches what I hear from the floor. Will the map be ready for Wednesday?
+
+[01:05] Mike: A draft, yes. We'll present three hypotheses with rough sizing, not the full model.
+
+[01:15] Sarah: Good. And remember, no headcount changes in the warehouse team. The CEO asked about it again yesterday.
+
+[01:23] Mike: Understood. Every lever we show keeps warehouse headcount flat.
+
+[01:31] Priya: One open item from our side. We emailed after the kickoff asking for the carrier contracts and haven't received them.
+
+[01:40] Sarah: That one is on me. Legal has them. I'll get you read access by Thursday.
+
+[01:48] Mike: Great. So the new actions: James sends November data by the 15th, Sarah gets us the carrier contracts by Thursday, and Priya finishes the hypothesis map draft for Wednesday.
+
+[02:03] Sarah: Agreed. And let's keep the steering committee to forty-five minutes.

@@ -26,3 +26,9 @@ infra/terraform/.terraform.lock.hcl
 
 # eval outputs
 eval_runs/
+
+# stored meetings (local runs)
+data/
+
+# files parked for deletion
+_to_delete/

@@ -25,7 +25,7 @@ class Assistant:
         self._client = client or build_client()
 
     @classmethod
-    def load(cls, name: str, client: LLMClient | None = None) -> "Assistant":
+    def load(cls, name: str, client: LLMClient | None = None) -> Assistant:
         path = _ASSISTANTS_DIR / f"{name}.yaml"
         config = yaml.safe_load(path.read_text(encoding="utf-8"))
         return cls(config, client=client)

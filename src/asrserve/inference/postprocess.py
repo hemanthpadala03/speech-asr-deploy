@@ -4,7 +4,7 @@ from asrserve.inference.model import TranscriptionResult
 
 
 def _format_timestamp(seconds: float) -> str:
-    ms = int(round(seconds * 1000))
+    ms = round(seconds * 1000)
     hh, ms = divmod(ms, 3_600_000)
     mm, ms = divmod(ms, 60_000)
     ss, ms = divmod(ms, 1000)
@@ -19,3 +19,24 @@ def to_srt(result: TranscriptionResult) -> str:
         lines.append(seg.text)
         lines.append("")
     return "\n".join(lines)
+
+
+def format_clock(seconds: float) -> str:
+    """12.3 -> '00:12', 3725 -> '1:02:05'."""
+    total = int(seconds)
+    hh, rem = divmod(total, 3600)
+    mm, ss = divmod(rem, 60)
+    return f"{hh}:{mm:02d}:{ss:02d}" if hh else f"{mm:02d}:{ss:02d}"
+
+
+def to_timestamped_text(result: TranscriptionResult) -> str:
+    """One line per segment: '[00:12 - 00:19] text'."""
+    return "\n".join(
+        f"[{format_clock(s.start)} - {format_clock(s.end)}] {s.text}" for s in result.segments
+    )
+
+
+def to_json(result: TranscriptionResult) -> str:
+    import json
+
+    return json.dumps(result.to_dict(), indent=2, ensure_ascii=False)

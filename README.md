@@ -1,143 +1,103 @@
-# asrserve -- voice intelligence platform
+# asrserve: ask your meetings
 
-Turns a call/meeting recording into a transcript, a decision-focused
-summary, and a structured action-item list -- and shows the two halves of
-shipping an AI tool that most portfolios only show one of: the production
-deployment side (FastAPI, Docker, ECS Fargate + ALB via Terraform, CI) and
-the applied-GenAI side (multi-provider LLM integration, versioned prompt
-engineering with a measurable eval harness, a "custom GPT"-style assistant
-config, and an n8n automation a non-engineer can own).
+Upload or record a meeting. Whisper transcribes it on a CPU with timestamps, and a
+tool-calling agent answers questions about it and about earlier meetings. Every
+claim in an answer cites the moment it was said, like `[01:22]` or `[M1 03:12]`,
+and every citation is checked against the transcript before you see it.
+
+**Live demo:** `https://<your-cloud-run-url>` (see [docs/DEPLOY.md](docs/DEPLOY.md))
 
 ```
-audio -> [faster-whisper ASR] -> transcript -> [LLM agent] -> summary + action items -> Slack (via n8n)
+audio ─► faster-whisper (int8, VAD, batched) ─► timestamped segments ─► meeting store (JSON)
+                                                                         │
+           question ─► agent loop ─► tools: search (BM25 + embeddings, RRF), read range,
+                         │                  action items, summary, save draft
+                         └─► answer + [mm:ss] citations, validated ─► web app (click to hear)
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full diagram and
-[docs/PROMPT_ENGINEERING.md](docs/PROMPT_ENGINEERING.md) for how the prompts
-were iterated with evidence, not vibes.
+## What it does
 
-## Why this project exists
+- **Transcribe on CPU.** faster-whisper (CTranslate2, int8). Pick tiny, base, small,
+  medium or large-v3-turbo per upload. Voice activity detection skips silence. Batched mode
+  decodes several 30-second chunks in parallel. Every run records its audio length,
+  processing time and real-time factor.
+- **Ask questions with citations.** A tool-calling agent (Groq, OpenAI or any
+  OpenAI-compatible API) searches the transcript, reads exact time ranges, pulls action
+  items and saves follow-up drafts. Each step is streamed to the UI.
+- **Remember across meetings.** Meetings are numbered M1, M2… The agent can search all of
+  them and check earlier action items against later meetings ("did James send the data he
+  promised?"), citing both.
+- **Hybrid retrieval.** BM25 for names and numbers plus a quantized ONNX embedding model
+  (bge-small via fastembed) for paraphrases, merged with reciprocal rank fusion.
+- **Cheap by design.** Small talk never reaches the LLM. Repeated questions come from a cache
+  that clears itself when meetings change. Rate limits are waited out or sent to a fallback model.
+  Every answer reports its tokens and time, and `/api/stats` shows what the shortcuts saved.
+- **Ready for a public demo.** Each browser gets its own workspace. Uploads and questions
+  are rate-limited per IP, recordings have a length cap, and everything runs in one Docker
+  image with both models baked in.
 
-Built as a portfolio piece pairing [transformer-from-scratch](https://github.com/hemanthpadala03/transformer-from-scratch)
-(model internals) with the other half of ML/AI work: integrating existing
-AI tools (ASR + LLM APIs) into something a non-technical stakeholder could
-actually use day to day. That second half is also, directly, the day-to-day
-of an Applied AI role at a consultancy -- configuring AI tools for a team,
-prompt engineering, lightweight API integrations, and workflow automation
-(n8n) rather than training models from scratch.
+## Run it locally
 
-## What's actually in here
+```bash
+pip install -e ".[dev,rag]"     # rag = hybrid retrieval (fastembed); optional
+cp env.example .env             # add GROQ_API_KEY (free at console.groq.com/keys)
+uvicorn asrserve.api.serve:app --port 8000
+# http://localhost:8000       web app
+# http://localhost:8000/docs  REST API
+```
 
-| Layer | What it demonstrates |
+Or with Docker:
+
+```bash
+docker compose -f docker/docker-compose.yml up --build
+```
+
+Click **Try the sample series** to load two typed meetings (a kickoff and a check-in a week
+later) and press **Check follow-ups**.
+
+## Measure it
+
+```bash
+pytest -q                                          # 69 tests, mocked, no network
+python scripts/eval_retrieval.py                   # recall@k / MRR of transcript search
+python scripts/eval_agent.py                       # agent: correctness, citations, latency (uses the LLM)
+python scripts/benchmark_asr.py talk.mp3           # Whisper: sequential vs VAD vs batched
+```
+
+Keyword retrieval alone, on the 12-question gold set: recall@1 75%, recall@2 100%, MRR 0.88.
+Whisper base, int8, laptop CPU: a 239 s talk in 22.6 s (real-time factor 0.095).
+Whisper small: 67.3 s (0.28). See [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md).
+
+## Repository map
+
+| Path | What's there |
 |---|---|
-| `src/asrserve/inference/` | faster-whisper (CTranslate2, int8, CPU) ASR wrapper + SRT export |
-| `src/asrserve/agents/llm_client.py` | Provider-agnostic LLM client -- OpenAI, Anthropic, and Groq behind one interface, swappable via one env var |
-| `src/asrserve/agents/prompts/` | Versioned Jinja prompt templates (`_v1`, `_v2`) -- prompt engineering as a file diff, not a buried string |
-| `src/asrserve/agents/custom_assistants/case_team_copilot.yaml` | A "custom GPT" as data: system prompt, allowed tools, guardrails, task-to-prompt mapping |
-| `src/asrserve/agents/eval.py` | Structured A/B prompt experimentation harness with deterministic scoring -- see [docs/PROMPT_ENGINEERING.md](docs/PROMPT_ENGINEERING.md) |
-| `src/asrserve/api/` | FastAPI service exposing `/transcribe`, `/agent/summarize`, `/agent/action-items`, `/health`, `/metrics` |
-| `automations/n8n/` | An importable n8n workflow chaining the above into a hands-off Slack pipeline -- see [automations/README.md](automations/README.md) |
-| `docker/`, `infra/terraform/` | Container + ECS Fargate/ALB/ECR/CloudWatch IaC for a real deployment |
-| `docs/OPERATIONS_RUNBOOK.md` | Non-engineer-facing troubleshooting/onboarding guide, including the known gaps (no PII redaction, no diarization) that would block using this on a real client engagement as-is |
-| `tests/` | 27 unit/API tests, all mocked at the provider-SDK boundary (no network needed to run CI) |
+| `src/asrserve/inference/` | Whisper wrapper: VAD, batched decoding, timings, a bounded cache of loaded models |
+| `src/asrserve/meetings/` | Meeting store (per-workspace JSON plus audio), chunking, BM25, embeddings, RRF, cross-meeting index |
+| `src/asrserve/agents/meeting_agent.py` | The agent loop, tools, guardrails, citation checking, retries on malformed tool calls |
+| `src/asrserve/agents/` | Provider-agnostic LLM client, versioned prompts, assistant config, prompt eval harness |
+| `src/asrserve/api/` | FastAPI: `/api/*` for the web app, plus the original `/transcribe` and `/agent/*` routes, `/health`, `/metrics` |
+| `src/asrserve/web/static/` | The web app: plain HTML, CSS and JavaScript, no build step |
+| `docker/` | Image with both models pre-downloaded, compose file |
+| `scripts/deploy_cloudrun.sh`, `cloudbuild*.yaml` | One-command deploy to Google Cloud Run, and continuous deployment on every push |
+| `infra/terraform/`, `automations/n8n/` | AWS ECS Fargate design and an n8n Slack workflow (designed, not applied) |
+| `docs/` | [Agent design](docs/AGENT.md), [cost and latency](docs/COST_AND_LATENCY.md), [deployment](docs/DEPLOY.md), [architecture](docs/ARCHITECTURE.md), [prompt engineering](docs/PROMPT_ENGINEERING.md), [runbook](docs/OPERATIONS_RUNBOOK.md) |
 
-## Quickstart
+## Configuration
 
-```bash
-pip install -e ".[dev]"
-cp env.example .env   # fill in GROQ_API_KEY (free, no card: console.groq.com/keys)
-                       # or OPENAI_API_KEY / ANTHROPIC_API_KEY
-./scripts/run_local.sh   # or run_local.ps1 on Windows
-# -> http://localhost:8000/docs
-```
+All settings are environment variables (see `env.example`). The ones that matter most:
 
-Try the prompt eval harness (real LLM calls, a few cents of tokens):
-```bash
-./scripts/run_prompt_eval.sh
-```
+| Variable | Default | Meaning |
+|---|---|---|
+| `LLM_PROVIDER`, `GROQ_API_KEY` | `groq` | LLM for the agent, summary and action items |
+| `AGENT_MODEL` | provider default | e.g. `llama-3.3-70b-versatile` if tool calls fail with gpt-oss |
+| `ASR_MODEL_SIZE`, `ASR_ALLOWED_MODELS` | `base`, all | Default Whisper size and the choices in the UI |
+| `MEETINGS_DIR` | `data/meetings` | Where meetings and recordings are stored |
+| `MAX_AUDIO_MINUTES`, `UPLOADS_PER_HOUR`, `QUESTIONS_PER_HOUR` | off | Public-demo limits |
 
-Run the test suite (mocked, free, no network):
-```bash
-pytest tests/ -q
-```
+## Known gaps
 
-## Verification status (what's real vs. designed)
-
-Following the same rule as the rest of this portfolio: verified means
-actually run in this environment, not just written.
-
-**Verified, real runs:**
-- Full test suite: **27/27 passing** (`pytest tests/ -q`), covering the LLM
-  client's provider-selection and response-parsing logic, the prompt
-  loader, the eval scoring heuristics, the custom-assistant task runner, and
-  every API route -- all against mocked provider SDKs, so this runs in CI
-  with no API key.
-- `ruff check src tests` -- clean.
-- **Real end-to-end ASR transcription**, not mocked: downloaded a public
-  domain speech sample (JFK's inaugural address excerpt, the same one used
-  in OpenAI Whisper's own test suite) and ran it through the actual
-  faster-whisper pipeline (`tiny` model, CPU, int8) via
-  `WhisperASR.transcribe()`. It correctly transcribed: *"And so, my fellow
-  Americans, ask not what your country can do for you, ask what you can do
-  for your country."*
-- **The LLM agent layer's live call path -- now actually run**, end to end,
-  through the real FastAPI app (`TestClient`, not mocked) against Groq
-  (`openai/gpt-oss-120b`, free tier, no card required). Both routes were
-  called with a seeded sample transcript
-  (`tests/fixtures/transcripts/client_kickoff_01.txt`) and produced real,
-  correct model output:
-  - `POST /agent/summarize` -> a 5-bullet decision-focused summary that
-    correctly pulled out the numeric target, the CEO's headcount
-    constraint, the owner/deadline for the follow-up data pull, and the
-    caveat about what's included in the 18% cost figure.
-  - `POST /agent/action-items` -> two structured action items, each with
-    the correct `owner`/`due`/`confidence`, extracted via Groq
-    function-calling (`GroqClient` uses tool-calling for structured output
-    rather than `response_format=json_schema`, since Groq's json_schema
-    support is inconsistent across models -- function calling is the one
-    structured-output path it reliably supports everywhere).
-  - Full request/response JSON saved at `eval_runs/live_api_sample.json`
-    (gitignored -- regenerate with the snippet in
-    [docs/PROMPT_ENGINEERING.md](docs/PROMPT_ENGINEERING.md)).
-- **The prompt v1-vs-v2 eval harness -- run for real** via
-  `./scripts/run_prompt_eval.sh` against Groq. See
-  [docs/PROMPT_ENGINEERING.md](docs/PROMPT_ENGINEERING.md) for the full
-  comparison table; headline result: v2's constrained prompt cut bullet
-  count from 19 to 4.5 and tripled the concrete-bullet ratio (0.30 -> 0.90)
-  at the cost of more output tokens per call.
-- SDK integration sanity-checked against the versions actually installed
-  (`anthropic` 1.5.0, `openai` 2.17.0) -- the `chat.completions.create` /
-  `messages.create` call shapes this code relies on still match.
-
-**Note on the original OpenAI/Anthropic path:** the `OPENAI_API_KEY`
-available in this environment returned `insufficient_quota` (`credit_balance_exhausted`)
-on a real call, and no `ANTHROPIC_API_KEY` was available -- both correctly
-surfaced as normal API errors, not code bugs. Rather than wait on funding a
-paid key, `LLM_PROVIDER=groq` (free tier) was used to get a genuinely live
-run instead; the `OpenAIClient`/`AnthropicClient` code paths remain
-unverified live but are covered by the same mocked unit tests as
-`GroqClient` and should work identically given a funded key -- the three
-clients share the same `LLMClient` interface and are exercised by the same
-test suite.
-
-**Designed but not live-verified:**
-- **Terraform.** Authored by hand (no `terraform` CLI available in this
-  environment to run `validate`/`plan`); not applied against real AWS.
-  Consistent with how the rest of this portfolio treats infra: designed,
-  not deployed, until stated otherwise.
-- **n8n workflow.** Valid JSON (round-trips through `json.load`), matches
-  n8n's node/connection schema, but not imported into a running n8n
-  instance in this environment.
-
-## Roadmap / explicitly known gaps
-
-- No speaker diarization, no PII redaction before transcripts reach an
-  external LLM provider (see the runbook's "known gaps" section -- this is
-  the reason to call this a prototype, not something to point at real
-  client data).
-- No auth on the API (fine for a portfolio demo behind a private ALB; not
-  fine for anything with real case data).
-- Whisper fine-tuning on domain-specific audio (the original plan for this
-  project) was descoped in favor of the agent/automation layer above, which
-  maps more directly to applied-AI/GenAI-integration roles than to ASR
-  research.
+- No speaker diarization yet. Names come from self-introductions or typed transcripts.
+- No PII redaction before transcripts reach the LLM provider. Don't use it on confidential calls.
+- No user accounts. Workspaces are random browser ids, which keeps visitors apart but isn't authentication.
+- JSON files and in-memory indexes suit tens of meetings per workspace. For more, use Postgres + pgvector.

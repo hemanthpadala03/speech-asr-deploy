@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f5">
+  <title>asrserve: ask your meetings</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;1,9..144,400&family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-row">
+      <a class="brand" href="#/" aria-label="asrserve home">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="8" fill="#0b7a5f"/>
+          <rect x="7" y="13" width="2.6" height="6" rx="1.3" fill="#ffffff"/>
+          <rect x="11.6" y="9" width="2.6" height="14" rx="1.3" fill="#ffffff"/>
+          <rect x="16.2" y="11" width="2.6" height="10" rx="1.3" fill="#ffffff"/>
+          <rect x="20.8" y="7" width="2.6" height="18" rx="1.3" fill="#ffffff"/>
+          <rect x="25.4" y="13.5" width="2.6" height="5" rx="1.3" fill="#ffffff"/>
+        </svg>
+        <span class="brand-text">
+          <span class="brand-name">asrserve</span>
+          <span class="brand-sub">Meeting intelligence on CPU</span>
+        </span>
+      </a>
+      <nav class="main-nav" aria-label="Main">
+        <a href="#/" class="nav-link">Meetings</a>
+        <a href="#/how" class="nav-link">How it works</a>
+        <a href="/docs" class="nav-link" target="_blank" rel="noopener">API</a>
+        <a class="btn btn-primary" href="#/new">New meeting</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ============================================================ LIBRARY -->
+    <div id="viewLibrary" class="view">
+      <section class="hero" aria-labelledby="heroTitle">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <p class="kicker"><span class="kdot" aria-hidden="true"></span>Open-source meeting agent, runs on a CPU</p>
+            <h1 id="heroTitle" class="hero-title">Ask your meetings.<br><span class="hero-title-2">Check every answer.</span></h1>
+            <p class="hero-lede">Upload a recording. Whisper writes a timestamped transcript, and an agent searches this meeting and earlier ones to answer your questions. Every claim links to the moment it was said.</p>
+
+            <div id="newPanel" class="new-panel">
+              <div class="cta-row">
+                <button class="btn btn-xl btn-primary" id="pickBtn" type="button">Upload a recording</button>
+                <button class="btn btn-xl btn-outline" id="recBtn" type="button"><span class="rec-dot" aria-hidden="true"></span><span id="recLabel">Record</span></button>
+                <button class="btn btn-xl btn-link" id="sampleBtn" type="button">Try the sample series</button>
+              </div>
+              <input type="file" id="fileInput" accept="audio/*,.webm,.mp4" hidden>
+
+              <div class="model-card">
+                <div class="model-row">
+                  <label for="optModel">Whisper model</label>
+                  <select id="optModel"><option value="">Loading</option></select>
+                  <details class="more">
+                    <summary>Decoding options</summary>
+                    <div class="more-grid">
+                      <label class="check"><input type="checkbox" id="optVad" checked> Skip silence first (voice activity detection)</label>
+                      <label>Decoding
+                        <select id="optMode">
+                          <option value="0">Sequential, one 30 s window at a time (most accurate)</option>
+                          <option value="8">Batched, 8 speech chunks in parallel (faster)</option>
+                        </select>
+                      </label>
+                      <label>Beam size
+                        <select id="optBeam">
+                          <option value="5">5 (default)</option>
+                          <option value="1">1 (greedy, fastest)</option>
+                        </select>
+                      </label>
+                    </div>
+                  </details>
+                </div>
+                <p class="model-hint" id="modelHint"></p>
+              </div>
+              <p class="drop-hint" id="dropHint">Or drop an audio file anywhere on the page. WAV, MP3, M4A, FLAC, OGG or WebM, up to <span id="maxMb">25</span> MB.</p>
+            </div>
+
+            <div id="working" class="working" hidden>
+              <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <div>
+                <p class="working-title" id="workingTitle">Transcribing</p>
+                <p class="working-detail" id="workingDetail"></p>
+              </div>
+            </div>
+            <p class="error" id="startError" role="alert" hidden></p>
+            <div class="status-row" id="stack" aria-label="What is running"></div>
+          </div>
+
+          <div class="preview" aria-hidden="true">
+            <div class="pv-head">
+              <span class="pv-ref">M2</span>
+              <span class="pv-title">Check-in before the steering committee</span>
+            </div>
+            <div class="pv-track">
+              <i style="left:2%;width:9%"></i><i style="left:12%;width:14%"></i><i style="left:28%;width:6%"></i>
+              <i style="left:36%;width:18%"></i><i style="left:56%;width:8%"></i><i style="left:66%;width:13%"></i>
+              <i style="left:81%;width:6%"></i><i style="left:89%;width:9%"></i>
+              <b class="pv-pin" style="left:13%"></b><b class="pv-pin p2" style="left:37%"></b>
+            </div>
+            <p class="pv-q">Did James send the cost data he promised last week?</p>
+            <ol class="pv-steps">
+              <li>Getting action items from <em>M1</em></li>
+              <li>Searching this meeting for "cost data"</li>
+            </ol>
+            <p class="pv-a">Partly. He promised twelve months of data <span class="pv-cite o">M1 01:22</span> and sent eleven on Monday <span class="pv-cite">00:12</span>. November follows by the 15th <span class="pv-cite">00:34</span>.</p>
+            <p class="pv-foot">2 tool calls, 3 of 3 citations match the transcript</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="libTitle">
+        <div class="container">
+          <p class="eyebrow">Library</p>
+          <h2 id="libTitle" class="section-title">Meetings on record</h2>
+          <p class="section-lede">Each meeting is stored with its transcript, timings, questions and answers. The agent can look across all of them, so it can answer things like "did James send the data he promised last week?"</p>
+          <ol class="meeting-list" id="meetingList"></ol>
+          <div class="usage" id="usage" hidden>
+            <h3 class="usage-title">What questions cost here</h3>
+            <p class="usage-lede">Measured on every answer. Cached answers and small talk skip the LLM. Cache savings are the exact cost of the original answer; small-talk savings are estimated from the average model call.</p>
+            <dl class="usage-grid" id="usageGrid"></dl>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-muted" id="how" aria-labelledby="howTitle">
+        <div class="container">
+          <p class="eyebrow">Pipeline</p>
+          <h2 id="howTitle" class="section-title">How an answer is made</h2>
+          <ol class="pillars">
+            <li>
+              <span class="pillar-n">01</span>
+              <h3>Transcribe</h3>
+              <p>faster-whisper runs int8 on the CPU. Voice activity detection drops pauses before decoding, and a batched mode decodes several 30-second chunks in parallel. Every segment keeps its start and end time.</p>
+            </li>
+            <li>
+              <span class="pillar-n">02</span>
+              <h3>Index</h3>
+              <p>Segments are grouped into overlapping chunks. Keyword search (BM25) and a quantised embedding model (bge-small, ONNX) each rank them, and reciprocal rank fusion merges the two lists.</p>
+            </li>
+            <li>
+              <span class="pillar-n">03</span>
+              <h3>Ask</h3>
+              <p>A tool-calling agent decides what to look up: search one meeting or all of them, read a time range, pull action items, save a draft. It stops after six rounds at most.</p>
+            </li>
+            <li>
+              <span class="pillar-n">04</span>
+              <h3>Check</h3>
+              <p>Every timestamp in an answer is matched against the transcript before you see it. Citations that don't match are struck through, and the rest jump straight to the audio.</p>
+            </li>
+          </ol>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============================================================ MEETING -->
+    <div id="viewMeeting" class="view" hidden>
+      <section class="meeting-band">
+        <div class="container band-inner">
+          <div class="band-top">
+            <div class="band-titles">
+              <a class="back" href="#/">All meetings</a>
+              <h1 class="meeting-title"><span class="ref-tag" id="mRef"></span><span id="mTitle"></span></h1>
+              <p class="meta" id="mMeta"></p>
+            </div>
+            <div class="band-actions">
+              <a class="btn btn-outline" id="dlSrt" download>Subtitles</a>
+              <a class="btn btn-outline" id="dlJson" download>JSON</a>
+            </div>
+          </div>
+
+          <div class="speechmap">
+            <button class="play" id="playBtn" type="button" aria-label="Play">
+              <svg viewBox="0 0 24 24" class="i-play"><path d="M8 5v14l11-7z"/></svg>
+              <svg viewBox="0 0 24 24" class="i-pause"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+            </button>
+            <div class="map-wrap">
+              <div class="track" id="track" role="slider" aria-label="Meeting timeline" tabindex="0" aria-valuemin="0">
+                <div class="blocks" id="blocks"></div>
+                <div class="pins" id="pins"></div>
+                <div class="playhead" id="playhead"></div>
+                <div class="hover-tip" id="hoverTip" hidden></div>
+              </div>
+              <div class="ticks" id="ticks"></div>
+            </div>
+            <div class="map-side">
+              <span class="clock" id="clock">00:00</span>
+              <span class="legend"><i class="sw sw-speech"></i>Speech <i class="sw sw-gap"></i>Silence <i class="sw sw-pin"></i>Cited</span>
+            </div>
+            <audio id="audio" preload="metadata"></audio>
+          </div>
+        </div>
+      </section>
+
+      <div class="container work">
+        <section class="card transcript" aria-label="Transcript">
+          <div class="card-head">
+            <h2>Transcript</h2>
+            <input type="search" id="filter" placeholder="Filter lines" aria-label="Filter transcript lines">
+          </div>
+          <ol class="lines" id="lines"></ol>
+        </section>
+
+        <section class="card panel" aria-label="Analysis">
+          <div class="tabs" role="tablist">
+            <button role="tab" class="tab" data-tab="ask" aria-selected="true">Ask</button>
+            <button role="tab" class="tab" data-tab="summary" aria-selected="false">Summary</button>
+            <button role="tab" class="tab" data-tab="actions" aria-selected="false">Action items</button>
+            <button role="tab" class="tab" data-tab="perf" aria-selected="false">Performance</button>
+            <button role="tab" class="tab" data-tab="raw" aria-selected="false">Raw output</button>
+          </div>
+
+          <div class="tabpane" data-pane="ask">
+            <div class="followup" id="followup" hidden></div>
+            <div class="chat" id="chat" aria-live="polite"></div>
+            <div class="suggest" id="suggest"></div>
+            <form class="ask" id="askForm">
+              <textarea id="askInput" rows="2" placeholder="Ask about this meeting or earlier ones" aria-label="Question"></textarea>
+              <button class="btn btn-primary btn-lg" id="askBtn" type="submit">Ask</button>
+            </form>
+          </div>
+          <div class="tabpane" data-pane="summary" hidden><div id="summaryBody" class="prose"></div></div>
+          <div class="tabpane" data-pane="actions" hidden><div id="actionsBody"></div><div id="draftsBody"></div></div>
+          <div class="tabpane" data-pane="perf" hidden><div id="perfBody"></div></div>
+          <div class="tabpane" data-pane="raw" hidden>
+            <p class="muted small">Exactly what Whisper returned for each segment. <code>avg_logprob</code> closer to 0 means more confident. <code>no_speech_prob</code> is the model's estimate that the window held no speech.</p>
+            <pre class="raw" id="rawBody"></pre>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-row">
+      <div class="spectrum-rule" aria-hidden="true"></div>
+      <p>asrserve by Hemanth Padala. faster-whisper, FastAPI, fastembed and an OpenAI-compatible LLM, packaged in one Docker image.</p>
+      <p class="footer-links"><a href="https://github.com/hemanthpadala03/speech-asr-deploy" target="_blank" rel="noopener">Source on GitHub</a><a href="/docs" target="_blank" rel="noopener">REST API</a></p>
+    </div>
+  </footer>
+
+  <div class="drop-overlay" id="dropOverlay" hidden><p>Drop the recording to transcribe it</p></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
