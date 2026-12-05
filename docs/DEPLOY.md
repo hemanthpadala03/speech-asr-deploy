@@ -13,7 +13,7 @@ git commit -m "Web app, cross-meeting agent, hybrid retrieval, public-demo limit
 git push -u origin web-app-agent
 ```
 
-Then open a pull request on GitHub and merge it into `main`. CI (`.github/workflows/ci.yml`)
+Then open a pull request on GitHub and merge it into `master`. CI (`.github/workflows/ci.yml`)
 runs lint, the 64 tests, the offline retrieval eval and a Docker build on every push.
 Tagging a release (`git tag v1.0.0 && git push --tags`) also publishes the image to
 `ghcr.io/hemanthpadala03/speech-asr-deploy`.
@@ -63,7 +63,39 @@ month. You're billed only while requests are being handled, and a demo uses a fe
    It prints the public URL at the end.
 4. Open the URL, click **Try the sample series**, ask a question. Put the URL in the README and on your CV.
 
-To redeploy after a change: `git pull && ./scripts/deploy_cloudrun.sh`.
+To redeploy by hand after a change: `git pull && bash scripts/deploy_cloudrun.sh`.
+
+### Deploy on every push (continuous deployment)
+
+Cloud Shell doesn't follow GitHub on its own. A **Cloud Build trigger** connects the two.
+On every push to `master`, it runs the tests, builds the image, pushes it and rolls it out
+(`cloudbuild-deploy.yaml`). If the tests fail, nothing is deployed.
+
+1. **Give the build's service account permission to deploy** (once, in Cloud Shell):
+   ```bash
+   PN=$(gcloud projects describe asrserve --format='value(projectNumber)')
+   SA=${PN}-compute@developer.gserviceaccount.com
+   for r in run.admin iam.serviceAccountUser artifactregistry.writer logging.logWriter; do
+     gcloud projects add-iam-policy-binding asrserve --member serviceAccount:$SA --role roles/$r --quiet >/dev/null
+   done
+   ```
+2. **Connect the repository.** In the console: **Cloud Build → Triggers → Connect repository →
+   GitHub (Cloud Build GitHub App)**. Authorise it and select `hemanthpadala03/speech-asr-deploy`.
+3. **Create the trigger.** **Create trigger** with these settings:
+   - Event: *Push to a branch*
+   - Branch: `^master$`
+   - Configuration: *Cloud Build configuration file*, `cloudbuild-deploy.yaml`
+   - Region: `europe-west1`
+   - Service account: the compute account from step 1
+4. **Push to `master`.** The build appears under **Cloud Build → History**, and the new
+   revision is live about 10 minutes later.
+
+The trigger only swaps the image. Memory, limits, the secret and the bucket stay as
+`deploy_cloudrun.sh` set them, so a push can't change them by accident.
+
+The same pipeline can run from GitHub Actions instead. Use Workload Identity Federation so
+no Google key is stored in GitHub. The Cloud Build trigger is simpler because it's all
+inside one cloud.
 
 What the deploy sets, and why:
 

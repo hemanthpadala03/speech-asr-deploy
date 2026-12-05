@@ -47,6 +47,8 @@ class ChatTurn:
     input_tokens: int = 0
     output_tokens: int = 0
     retries: int = 0  # malformed tool calls that were retried
+    rate_limit_waits: int = 0
+    model_used: str = ""
 
 
 class ToolChatClient(Protocol):
@@ -56,38 +58,53 @@ class ToolChatClient(Protocol):
 
 
 class OpenAICompatibleChat:
-    """Chat-with-tools over any OpenAI-compatible API (Groq, OpenAI, vLLM, Ollama)."""
+    """Chat-with-tools over any OpenAI-compatible API (Groq, OpenAI, vLLM, Ollama).
 
-    def __init__(self, api_key: str, model: str, base_url: str | None = None, label: str = "openai"):
+    Handles the three failure modes seen on Groq's free tier:
+    * 400 ``tool_use_failed``: the model wrote malformed tool-call JSON. Retry with
+      another temperature, then ask for a plain-text answer.
+    * 400 "Tool choice is none, but model called a tool": open-weights models
+      sometimes call a tool even when told not to. For text-only turns the tools
+      are therefore not sent at all, and earlier tool calls are flattened to text.
+    * 429 tokens-per-minute limit: wait if the server says it's short, otherwise
+      switch to ``fallback_model`` (Groq limits are per model).
+    """
+
+    MAX_WAIT_S = 8.0
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        base_url: str | None = None,
+        label: str = "openai",
+        fallback_model: str | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
         from openai import OpenAI
 
-        self._client = OpenAI(api_key=api_key, base_url=base_url)
+        self._client = OpenAI(api_key=api_key, base_url=base_url, max_retries=0)
         self.model = f"{label}/{model}"
+        self._label = label
         self._model = model
+        self.fallback_model = fallback_model if fallback_model and fallback_model != model else None
+        self._sleep = sleep
 
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *, allow_tools: bool) -> ChatTurn:
-        """One model call. Retries when the model emits a tool call the server can't parse.
-
-        Groq returns 400 ``tool_use_failed`` ("Parsing failed ... failed_generation")
-        when an open-weights model writes malformed tool-call JSON. That's a sampling
-        glitch, not a bad request, so: retry with a different temperature, and as a
-        last resort ask for a plain-text answer with tools switched off.
-        """
         attempts = [(allow_tools, 0.2), (allow_tools, 0.7), (False, 0.3)] if allow_tools else [(False, 0.2), (False, 0.7)]
         last_exc: Exception | None = None
         for retries, (tools_on, temperature) in enumerate(attempts):
+            kwargs: dict[str, Any] = (
+                {"messages": messages, "tools": tools, "tool_choice": "auto"}
+                if tools_on
+                else {"messages": flatten_for_text_answer(messages)}  # no tools sent: the model can't call one
+            )
             try:
-                resp = self._client.chat.completions.create(
-                    model=self._model,
-                    messages=messages,
-                    temperature=temperature,
-                    tools=tools,
-                    tool_choice="auto" if tools_on else "none",
-                )
+                model_used, waits, resp = self._create(kwargs, temperature)
             except Exception as exc:
-                if not _is_tool_parse_error(exc):
+                if not (_is_tool_parse_error(exc) or _is_forced_tool_error(exc)):
                     raise
-                log.warning("Model produced an unparsable tool call (attempt %d): %s", retries + 1, exc)
+                log.warning("Tool-call glitch from the model (attempt %d): %s", retries + 1, exc)
                 last_exc = exc
                 continue
             msg = resp.choices[0].message
@@ -101,9 +118,85 @@ class OpenAICompatibleChat:
                 input_tokens=resp.usage.prompt_tokens if resp.usage else 0,
                 output_tokens=resp.usage.completion_tokens if resp.usage else 0,
                 retries=retries,
+                rate_limit_waits=waits,
+                model_used=f"{self._label}/{model_used}",
             )
         assert last_exc is not None
         raise last_exc
+
+    def _create(self, kwargs: dict[str, Any], temperature: float) -> tuple[str, int, Any]:
+        """Call the API; on 429 wait briefly or move on to the fallback model."""
+        last_exc: Exception | None = None
+        waits = 0
+        for model in [self._model, *([self.fallback_model] if self.fallback_model else [])]:
+            for attempt in range(3):
+                try:
+                    return model, waits, self._client.chat.completions.create(model=model, temperature=temperature, **kwargs)
+                except Exception as exc:
+                    if not _is_rate_limit(exc):
+                        if model != self._model and last_exc is not None:
+                            raise last_exc from exc  # fallback model unusable: report the real cause
+                        raise
+                    last_exc = exc
+                    wait = _retry_after_seconds(exc)
+                    if wait is None or wait > self.MAX_WAIT_S or attempt == 2:
+                        break
+                    log.info("Rate limited on %s, waiting %.1fs", model, wait)
+                    waits += 1
+                    self._sleep(wait + 0.25)
+            if self.fallback_model and model == self._model:
+                log.warning("Rate limit on %s, falling back to %s", model, self.fallback_model)
+        assert last_exc is not None
+        raise last_exc
+
+
+def flatten_for_text_answer(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Turn tool calls and tool results into plain text, then ask for the final answer."""
+    out: list[dict[str, Any]] = []
+    for m in messages:
+        if m["role"] == "tool":
+            out.append({"role": "user", "content": f"Tool result:\n{m['content']}"})
+        elif m["role"] == "assistant" and m.get("tool_calls"):
+            names = ", ".join(c["function"]["name"] for c in m["tool_calls"])
+            out.append({"role": "assistant", "content": f"{m.get('content') or ''}\n[looked up: {names}]".strip()})
+        else:
+            out.append({"role": m["role"], "content": m.get("content") or ""})
+    out.append(
+        {"role": "user", "content": "Write the final answer now, using only the tool results above. Don't call tools."}
+    )
+    return out
+
+
+_WAIT_IN_TEXT = re.compile(r"try again in (?:(\d+)m)?(\d+(?:\.\d+)?)(ms|s)", re.IGNORECASE)
+
+
+def _retry_after_seconds(exc: Exception) -> float | None:
+    response = getattr(exc, "response", None)
+    header = getattr(response, "headers", {}).get("retry-after") if response is not None else None
+    if header:
+        try:
+            return float(header)
+        except ValueError:
+            pass
+    m = _WAIT_IN_TEXT.search(str(exc))
+    if not m:
+        return None
+    minutes, value, unit = m.groups()
+    seconds = float(value) / 1000 if unit.lower() == "ms" else float(value)
+    return seconds + 60 * int(minutes or 0)
+
+
+def _is_rate_limit(exc: Exception) -> bool:
+    return getattr(exc, "status_code", None) == 429 or "rate limit" in str(exc).lower()
+
+
+def _is_forced_tool_error(exc: Exception) -> bool:
+    return getattr(exc, "status_code", None) == 400 and "tool choice is none" in str(exc).lower()
+
+
+def is_rate_limit_error(exc: Exception) -> bool:
+    """For the API layer: show a friendly message instead of the raw provider error."""
+    return _is_rate_limit(exc)
 
 
 def _is_tool_parse_error(exc: Exception) -> bool:
@@ -125,7 +218,9 @@ def build_tool_chat_client() -> ToolChatClient:
         if not s.groq_api_key:
             raise RuntimeError("GROQ_API_KEY is not set")
         model = s.agent_model or s.groq_model
-        return OpenAICompatibleChat(s.groq_api_key, model, "https://api.groq.com/openai/v1", "groq")
+        return OpenAICompatibleChat(
+            s.groq_api_key, model, "https://api.groq.com/openai/v1", "groq", fallback_model=s.agent_fallback_model
+        )
     if s.llm_provider == "openai":
         if not s.openai_api_key:
             raise RuntimeError("OPENAI_API_KEY is not set")
@@ -328,7 +423,7 @@ def extract_citations(answer: str, meeting: Meeting, refs: dict[str, Meeting] | 
     return list(seen.values())
 
 
-def _clip(text: str, limit: int = 4000) -> str:
+def _clip(text: str, limit: int = 3000) -> str:
     return text if len(text) <= limit else text[:limit] + " ...[truncated]"
 
 
@@ -424,7 +519,7 @@ class MeetingAgent:
         listing = [
             f"- {ref}: {mm.title} ({mm.created_at[:10]}, {format_clock(mm.end_time)})"
             + (" <- current" if mm.id == m.id else "")
-            for ref, mm in list(ctx.refs.items())[-30:]
+            for ref, mm in list(ctx.refs.items())[-20:]
         ]
         system = SYSTEM_PROMPT.format(
             ref=ctx.ref_of(m),
@@ -435,13 +530,15 @@ class MeetingAgent:
             meeting_list="\n".join(listing),
         )
         messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
-        for turn in (history or [])[-6:]:
+        for turn in (history or [])[-4:]:
             if turn.get("role") in {"user", "assistant"} and turn.get("content"):
                 messages.append({"role": turn["role"], "content": str(turn["content"])[:2000]})
         messages.append({"role": "user", "content": question})
 
         t0 = time.perf_counter()
-        usage = {"input_tokens": 0, "output_tokens": 0, "llm_calls": 0, "tool_calls": 0, "retries": 0}
+        usage = {"input_tokens": 0, "output_tokens": 0, "llm_calls": 0, "tool_calls": 0, "retries": 0, "rate_limit_waits": 0}
+        models_used: list[str] = []
+        tools_used: list[str] = []
         for step in range(1, self.max_steps + 2):
             allow_tools = step <= self.max_steps
             yield {"type": "thinking", "step": step}
@@ -451,6 +548,9 @@ class MeetingAgent:
             usage["input_tokens"] += turn.input_tokens
             usage["output_tokens"] += turn.output_tokens
             usage["retries"] += turn.retries
+            usage["rate_limit_waits"] += turn.rate_limit_waits
+            if turn.model_used and turn.model_used not in models_used:
+                models_used.append(turn.model_used)
             llm_ms = round((time.perf_counter() - t_llm) * 1000)
 
             if not turn.tool_calls:
@@ -465,7 +565,9 @@ class MeetingAgent:
                     "steps": step,
                     "latency_ms": round((time.perf_counter() - t0) * 1000),
                     "last_llm_ms": llm_ms,
-                    "model": self.client.model,
+                    "model": ", ".join(models_used) or self.client.model,
+                    "route": "agent",
+                    "tools_used": tools_used,
                     **usage,
                 }
                 return
@@ -482,6 +584,7 @@ class MeetingAgent:
             )
             for call in turn.tool_calls:
                 usage["tool_calls"] += 1
+                tools_used.append(call.name)
                 try:
                     args = json.loads(call.arguments or "{}")
                     if not isinstance(args, dict):

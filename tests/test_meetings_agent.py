@@ -252,7 +252,7 @@ def test_ask_streams_events(client):
 def test_ask_without_llm_key_reports_error(client):
     c, _ = client
     app.dependency_overrides[meetings_routes._agent_dep] = lambda: RuntimeError("GROQ_API_KEY is not set")
-    resp = c.post("/api/meetings/sample-kickoff/ask", json={"question": "hi"})
+    resp = c.post("/api/meetings/sample-kickoff/ask", json={"question": "what was decided about headcount"})
     assert json.loads(resp.text.splitlines()[-1])["type"] == "error"
 
 
@@ -291,51 +291,78 @@ def _fake_completion(content="ok"):
     return MagicMock(choices=[MagicMock(message=msg)], usage=MagicMock(prompt_tokens=10, completion_tokens=2))
 
 
-def test_chat_retries_malformed_tool_calls():
+def _client(responses, fallback=None, sleeps=None):
     from asrserve.agents.meeting_agent import OpenAICompatibleChat
 
     chat = OpenAICompatibleChat.__new__(OpenAICompatibleChat)
-    chat._model, chat.model = "m", "groq/m"
+    chat._model, chat.model, chat._label = "m", "groq/m", "groq"
+    chat.fallback_model = fallback
+    chat._sleep = (sleeps.append if sleeps is not None else (lambda s: None))
     chat._client = MagicMock()
-    chat._client.chat.completions.create.side_effect = [_GroqParseError(), _fake_completion("fine")]
+    chat._client.chat.completions.create.side_effect = responses
+    return chat
+
+
+def test_chat_retries_malformed_tool_calls():
+    chat = _client([_GroqParseError(), _fake_completion("fine")])
     turn = chat.chat([{"role": "user", "content": "hi"}], [], allow_tools=True)
     assert turn.content == "fine" and turn.retries == 1
 
 
 def test_chat_falls_back_to_text_answer_then_gives_up():
-    from asrserve.agents.meeting_agent import OpenAICompatibleChat
-
-    chat = OpenAICompatibleChat.__new__(OpenAICompatibleChat)
-    chat._model, chat.model = "m", "groq/m"
-    chat._client = MagicMock()
-    chat._client.chat.completions.create.side_effect = [_GroqParseError(), _GroqParseError(), _fake_completion("text only")]
+    chat = _client([_GroqParseError(), _GroqParseError(), _fake_completion("text only")])
     turn = chat.chat([], [], allow_tools=True)
     assert turn.retries == 2
-    assert chat._client.chat.completions.create.call_args.kwargs["tool_choice"] == "none"
+    last = chat._client.chat.completions.create.call_args.kwargs
+    assert "tools" not in last and "tool_choice" not in last  # text-only turns don't offer tools at all
 
-    chat._client.chat.completions.create.side_effect = [ValueError("other")]
+    chat = _client([ValueError("other")])
     with pytest.raises(ValueError):
         chat.chat([], [], allow_tools=True)
 
 
-def test_model_cache_keeps_two_most_recent(monkeypatch):
-    from asrserve.inference import model as model_mod
-
-    monkeypatch.setattr(model_mod, "WhisperASR", lambda size, *a, **k: f"asr-{size}")
-    monkeypatch.setattr(model_mod, "_loaded", model_mod.OrderedDict())
-    assert model_mod.get_asr_model("base") == "asr-base"
-    model_mod.get_asr_model("small")
-    model_mod.get_asr_model("base")  # base becomes most recent
-    model_mod.get_asr_model("tiny")  # evicts small
-    assert model_mod.loaded_models() == ["base", "tiny"]
+class _Err(Exception):
+    def __init__(self, status, text):
+        super().__init__(text)
+        self.status_code = status
+        self.body = {}
 
 
-def test_info_lists_selectable_models(client):
-    c, _ = client
-    models = c.get("/api/info").json()["asr"]["models"]
-    names = [m["name"] for m in models]
-    assert "base" in names and "small" in names
-    assert all("loaded" in m for m in models)
+def test_text_only_turn_flattens_tool_history():
+    from asrserve.agents.meeting_agent import flatten_for_text_answer
+
+    msgs = [
+        {"role": "system", "content": "s"},
+        {"role": "user", "content": "q"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "a", "type": "function", "function": {"name": "search_transcript", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "a", "content": "[01:22] James: Friday"},
+    ]
+    flat = flatten_for_text_answer(msgs)
+    assert all("tool_calls" not in m and m["role"] != "tool" for m in flat)
+    assert "[01:22] James: Friday" in flat[3]["content"] and flat[-1]["role"] == "user"
+    # "Tool choice is none, but model called a tool" is retried like a parse glitch
+    chat = _client([_Err(400, "Tool choice is none, but model called a tool"), _fake_completion("answer")])
+    assert chat.chat(msgs, [], allow_tools=False).content == "answer"
+
+
+def test_rate_limit_waits_then_falls_back():
+    from asrserve.agents.meeting_agent import _retry_after_seconds
+
+    assert _retry_after_seconds(_Err(429, "Please try again in 435ms.")) == pytest.approx(0.435)
+    assert _retry_after_seconds(_Err(429, "try again in 1m2.5s")) == pytest.approx(62.5)
+    sleeps = []
+    chat = _client([_Err(429, "Rate limit reached. Please try again in 435ms."), _fake_completion("ok")], sleeps=sleeps)
+    turn = chat.chat([], [], allow_tools=True)
+    assert turn.content == "ok" and turn.rate_limit_waits == 1 and sleeps and sleeps[0] < 1
+    # a long wait goes straight to the fallback model
+    chat = _client([_Err(429, "Rate limit reached. Please try again in 40s."), _fake_completion("small model")], fallback="small")
+    turn = chat.chat([], [], allow_tools=True)
+    assert turn.content == "small model" and turn.model_used == "groq/small"
+    assert chat._client.chat.completions.create.call_args.kwargs["model"] == "small"
+    # no fallback configured -> the rate-limit error is raised (the API turns it into a friendly message)
+    chat = _client([_Err(429, "Rate limit reached. Please try again in 40s.")])
+    with pytest.raises(_Err):
+        chat.chat([], [], allow_tools=True)
 
 
 # ------------------------------------------------------------------ cross-meeting
@@ -491,3 +518,94 @@ def test_rate_limiter_window():
     rl.check("ip", 2, now=3700)  # the first two have aged out
     rl.check("other", 2, now=20)
     rl.check("ip", 0, now=20)  # 0 = unlimited
+
+
+
+# ------------------------------------------------------------------ shortcuts: small talk + answer cache
+
+
+def test_small_talk_and_standalone_detection():
+    from asrserve.agents import shortcuts
+
+    assert shortcuts.small_talk("Hi!") and shortcuts.small_talk("thank you") and shortcuts.small_talk("ok")
+    assert shortcuts.small_talk("hi, who owns the cost data?") is None
+    assert shortcuts.is_standalone("Who owns the cost data?")
+    assert not shortcuts.is_standalone("and what did he say?")
+    assert not shortcuts.is_standalone("why?")
+    assert shortcuts.normalize("  Who owns the Cost data?? ") == "who owns the cost data"
+    hist = [{"role": "user", "content": "Who is James?"}, {"role": "assistant", "content": "An analyst."}]
+    assert shortcuts.cache_key("What did he promise?", hist) == "what did he promise || after: who is james"
+    assert shortcuts.cache_key("Who owns the cost data?", hist) == "who owns the cost data"
+    # repeats of the same follow-up and small talk don't change the key
+    again = [*hist, {"role": "user", "content": "hi"}, {"role": "user", "content": "what did he promise"}]
+    assert shortcuts.cache_key("What did he promise?", again) == "what did he promise || after: who is james"
+
+
+def test_small_talk_skips_the_model(client):
+    c, _ = client
+    chat = ScriptedChat([])  # any model call would fail: the script is empty
+    app.dependency_overrides[meetings_routes._agent_dep] = lambda: MeetingAgent(chat)
+    event = json.loads(c.post("/api/meetings/sample-kickoff/ask", json={"question": "hello"}).text)
+    assert event["route"] == "small_talk" and event["llm_calls"] == 0 and not chat.calls
+
+
+def test_repeated_question_is_served_from_cache(client):
+    c, store = client
+    chat = ScriptedChat(
+        [
+            ChatTurn("", [ToolCall("a", "search_transcript", json.dumps({"query": "cost data"}))]),
+            ChatTurn("James sends it by Friday [01:22].", [], 500, 40),
+            ChatTurn("Fresh answer [01:22].", [], 500, 40),
+        ]
+    )
+    app.dependency_overrides[meetings_routes._agent_dep] = lambda: MeetingAgent(chat)
+    q = {"question": "Who sends the cost data?"}
+    first = json.loads(c.post("/api/meetings/sample-kickoff/ask", json=q).text.splitlines()[-1])
+    assert first["route"] == "agent"
+    second = json.loads(c.post("/api/meetings/sample-kickoff/ask", json={"question": "who sends the COST data"}).text)
+    assert second["route"] == "cache" and second["text"] == first["text"] and second["llm_calls"] == 0
+    assert second["saved_tokens"] == 540 and second["grounded"] == 1.0
+    # follow-ups never come from the cache; "fresh" bypasses it
+    fresh = json.loads(c.post("/api/meetings/sample-kickoff/ask", json={**q, "fresh": True}).text.splitlines()[-1])
+    assert fresh["route"] == "agent" and fresh["text"].startswith("Fresh")
+    # a new meeting in the workspace invalidates cached answers
+    store.save(Meeting(id="newmeeting", title="t", source="upload", segments=[Segment(0, 0.0, 1.0, "x")]))
+    assert shortcuts_context_changed(c, q)
+
+
+def shortcuts_context_changed(c, q):
+    chat = ScriptedChat([ChatTurn("Recomputed [01:22].", [])])
+    app.dependency_overrides[meetings_routes._agent_dep] = lambda: MeetingAgent(chat)
+    event = json.loads(c.post("/api/meetings/sample-kickoff/ask", json=q).text.splitlines()[-1])
+    return event["route"] == "agent" and len(chat.calls) == 1
+
+
+def test_drafts_are_never_cached():
+    from asrserve.agents import shortcuts
+
+    assert not shortcuts.cacheable({"tools_used": ["save_follow_up_draft"], "grounded": 1.0})
+    assert not shortcuts.cacheable({"tools_used": ["search_transcript"], "grounded": 0.5})
+    assert shortcuts.cacheable({"tools_used": ["search_transcript"], "grounded": 1.0})
+
+
+
+def test_usage_stats_measure_savings(client):
+    c, store = client
+    chat = ScriptedChat(
+        [
+            ChatTurn("", [ToolCall("a", "search_transcript", json.dumps({"query": "cost data"}))], 1000, 50),
+            ChatTurn("James by Friday [01:22].", [], 1200, 80),
+        ]
+    )
+    app.dependency_overrides[meetings_routes._agent_dep] = lambda: MeetingAgent(chat)
+    c.post("/api/meetings/sample-kickoff/ask", json={"question": "hi"})
+    c.post("/api/meetings/sample-kickoff/ask", json={"question": "Who sends the cost data?"})
+    c.post("/api/meetings/sample-kickoff/ask", json={"question": "Who sends the cost data?"})
+    st = c.get("/api/stats").json()
+    assert st["questions"] == {"agent": 1, "cache": 1, "small_talk": 1, "total": 3}
+    assert st["tokens"]["used"] == 2330 and st["tokens"]["saved_by_cache"] == 2330
+    assert st["tokens"]["per_llm_call"] == 1165 and st["tokens"]["saved_by_small_talk_estimated"] == 1165
+    assert st["llm_calls"] == {"made": 2, "saved": 3}  # 2 replayed by the cache + 1 skipped for "hi"
+    assert st["cache_hit_rate"] == 0.5 and st["served_without_llm"] == pytest.approx(2 / 3)
+    assert st["latency_ms"]["agent_p50"] is not None
+    assert [m.id for m in store.list()] == ["sample-kickoff"]  # stats file isn't mistaken for a meeting

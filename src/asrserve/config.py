@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-small-en-v1.5"  # fastembed (ONNX, CPU); keyword-only if not installed
     use_embeddings: bool = True
     agent_model: str | None = None  # model for the agent loop; defaults to the provider's model
+    # Used when the main model hits its tokens-per-minute limit (Groq limits are per model). Empty = no fallback.
+    agent_fallback_model: str | None = "openai/gpt-oss-20b"
     agent_max_steps: int = 6  # tool-call rounds before the agent must answer
     max_upload_mb: int = 25
     # Public-demo protection (0 = off). Counted per client IP over a rolling hour.

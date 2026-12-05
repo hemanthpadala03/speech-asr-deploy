@@ -1,0 +1,31 @@
+# Continuous deployment: build, push and roll out on every push to master.
+# Used by a Cloud Build trigger connected to the GitHub repo (see docs/DEPLOY.md, "Deploy on every push").
+# The service's settings (memory, limits, secret, bucket) were set by scripts/deploy_cloudrun.sh;
+# this only swaps in the new image, so a push never changes them by accident.
+substitutions:
+  _REGION: europe-west1
+  _SERVICE: asrserve
+  _REPO: asrserve
+  _IMAGE: ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${SHORT_SHA}
+
+steps:
+  - id: test
+    name: python:3.11-slim
+    entrypoint: bash
+    args: ["-c", "pip install -q -e '.[dev]' && USE_EMBEDDINGS=false pytest -q tests/"]
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "docker/Dockerfile", "-t", "${_IMAGE}", "."]
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: ["push", "${_IMAGE}"]
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args: ["run", "deploy", "${_SERVICE}", "--image", "${_IMAGE}", "--region", "${_REGION}", "--quiet"]
+
+images: ["${_IMAGE}"]
+options:
+  machineType: E2_HIGHCPU_8
+  logging: CLOUD_LOGGING_ONLY
+timeout: 2400s

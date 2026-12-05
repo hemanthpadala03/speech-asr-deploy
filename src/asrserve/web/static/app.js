@@ -134,6 +134,30 @@
   async function loadLibrary() {
     try { state.meetings = await api("/api/meetings"); } catch { state.meetings = []; }
     renderLibrary();
+    loadUsage();
+  }
+
+  async function loadUsage() {
+    let st;
+    try { st = await api("/api/stats"); } catch { return; }
+    const q = st.questions;
+    if (!q.total && !st.transcription.uploads) { $("usage").hidden = true; return; }
+    const n = (v) => (v == null ? "n/a" : Number(v).toLocaleString());
+    const pct = (v) => (v == null ? "n/a" : `${Math.round(v * 100)}%`);
+    const secs = (ms) => (ms == null ? "n/a" : `${(ms / 1000).toFixed(1)} s`);
+    const saved = st.tokens.saved_by_cache + st.tokens.saved_by_small_talk_estimated;
+    const cells = [
+      ["Questions", n(q.total), `${n(q.agent)} by the agent, ${n(q.cache)} from cache, ${n(q.small_talk)} small talk`],
+      ["Answered without the LLM", pct(st.served_without_llm), `cache hit rate ${pct(st.cache_hit_rate)}`],
+      ["Tokens spent", n(st.tokens.used), st.tokens.per_agent_answer ? `about ${n(st.tokens.per_agent_answer)} per agent answer` : ""],
+      ["Tokens saved", n(saved), `${n(st.tokens.saved_by_cache)} by the cache, about ${n(st.tokens.saved_by_small_talk_estimated)} by small talk`],
+      ["Model calls", n(st.llm_calls.made), `${n(st.llm_calls.saved)} avoided`],
+      ["Agent answer time", secs(st.latency_ms.agent_p50), `median; 95th percentile ${secs(st.latency_ms.agent_p95)}`],
+      ["Time saved by the cache", secs(st.latency_ms.time_saved_by_cache), "waiting the cache took off users' hands"],
+      ["Audio transcribed", `${st.transcription.audio_minutes} min`, st.transcription.avg_rtf ? `real-time factor ${st.transcription.avg_rtf}, ${st.transcription.silence_removed_minutes} min of silence skipped` : ""],
+    ];
+    $("usageGrid").replaceChildren(...cells.map(([k, v, sub]) => el("div", {}, el("dt", { text: k }), el("dd", {}, v, sub ? el("small", { text: sub }) : null))));
+    $("usage").hidden = false;
   }
 
   function renderLibrary() {
@@ -499,12 +523,15 @@
     let html = "", list = null, table = null;
     const closeList = () => { if (list) { html += `</${list}>`; list = null; } };
     const closeTable = () => { if (table) { html += "</tbody></table>"; table = null; } };
-    for (const raw of lines) {
-      const line = raw.trim();
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
       let m;
-      if (line.startsWith("|") && line.endsWith("|")) {
+      // a blank line inside a table (models sometimes add one) doesn't end it
+      if (!line && table && (lines[i + 1] || "").trim().startsWith("|")) continue;
+      if (line.startsWith("|") && line.indexOf("|", 1) > 0) {
         closeList();
-        const cells = line.slice(1, -1).split("|").map((c) => c.trim());
+        // rows may lack the closing pipe, e.g. "| a | b | [03:32]"
+        const cells = line.replace(/^\|/, "").replace(/\|\s*$/, "").split("|").map((c) => c.trim());
         if (cells.every((c) => /^:?-{2,}:?$/.test(c))) continue; // separator row
         if (!table) { html += `<table><thead><tr>${cells.map((c) => `<th>${inline(c)}</th>`).join("")}</tr></thead><tbody>`; table = true; }
         else html += `<tr>${cells.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`;
@@ -586,6 +613,10 @@
   }
 
   function traceSummary(a) {
+    if (a.route === "small_talk") return "Instant reply, no model call";
+    if (a.route === "cache") {
+      return `From the answer cache, no model call${a.saved_tokens ? `, saved ${a.saved_tokens} tokens` : ""}${a.cached_at ? `. First answered ${day(a.cached_at)}` : ""}`;
+    }
     const cites = a.citations || [];
     const grounded = cites.length ? `${cites.filter((c) => c.valid).length}/${cites.length} citations match the transcript` : "no citations";
     const parts = [
@@ -599,7 +630,7 @@
     return parts.filter(Boolean).join(", ");
   }
 
-  async function ask(question) {
+  async function ask(question, { fresh = false } = {}) {
     question = question.trim();
     if (!question || state.busy) return;
     state.busy = true;
@@ -620,7 +651,7 @@
       const res = await fetch(`/api/meetings/${state.meeting.id}/ask`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Workspace": workspace },
-        body: JSON.stringify({ question, history: state.history.slice(-6) }),
+        body: JSON.stringify({ question, history: state.history.slice(-6), fresh }),
       });
       if (!res.ok) {
         let detail = `${res.status} ${res.statusText}`;
@@ -663,10 +694,17 @@
       const body = el("div", { class: "body", html: renderMarkdown(answer.text) });
       box.append(body);
       wireCitations(body, answer.citations);
-      box.append(el("details", { class: "trace" }, el("summary", { text: traceSummary(answer) }), steps.children.length ? steps : el("p", { text: "Answered without tools." })));
-      state.history.push({ role: "user", content: question }, { role: "assistant", content: answer.text });
+      if (answer.route === "agent") {
+        box.append(el("details", { class: "trace" }, el("summary", { text: traceSummary(answer) }), steps.children.length ? steps : el("p", { text: "Answered without tools." })));
+      } else {
+        const line = el("p", { class: "trace", text: traceSummary(answer) });
+        if (answer.route === "cache") line.append(" ", el("button", { type: "button", class: "btn-link btn", style: "height:auto;padding:0 4px", text: "Ask again", onclick: () => ask(question, { fresh: true }) }));
+        box.append(line);
+      }
+      if (answer.route !== "small_talk") state.history.push({ role: "user", content: question }, { role: "assistant", content: answer.text });
       state.meeting.qa = [...(state.meeting.qa || []), { question, ...answer }];
       if (answer.tool_calls) refreshMeeting();
+      if (answer.route !== "agent") state.meeting.qa.pop(); // only agent answers are stored server-side
     } else {
       box.append(el("p", { class: "error", text: error || "The agent didn't return an answer." }));
       if (steps.children.length) box.append(el("details", { class: "trace" }, el("summary", { text: "Steps before it stopped" }), steps));

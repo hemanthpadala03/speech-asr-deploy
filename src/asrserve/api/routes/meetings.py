@@ -41,11 +41,13 @@ from fastapi import (
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from asrserve.agents import shortcuts
 from asrserve.agents.assistant import Assistant
 from asrserve.agents.meeting_agent import (
     AgentContext,
     MeetingAgent,
     build_tool_chat_client,
+    is_rate_limit_error,
 )
 from asrserve.api import ratelimit
 from asrserve.api.deps import get_case_team_copilot
@@ -56,6 +58,7 @@ from asrserve.inference.model import (
     get_asr_model,
     loaded_models,
 )
+from asrserve.meetings import stats
 from asrserve.meetings.models import Meeting
 from asrserve.meetings.retrieval import embedder_status
 from asrserve.meetings.service import (
@@ -150,6 +153,12 @@ def info() -> dict[str, Any]:
     }
 
 
+@router.get("/stats")
+def usage_stats(store: MeetingStore = Depends(_store)) -> dict[str, Any]:
+    """What questions cost in this workspace, and what the cache and small-talk shortcut saved."""
+    return stats.summary(store.root)
+
+
 @router.get("/meetings")
 def list_meetings(store: MeetingStore = Depends(_store)) -> list[dict[str, Any]]:
     """Newest first. 'ref' (M1 = oldest) is how the agent and its citations name meetings."""
@@ -213,6 +222,7 @@ async def create_meeting(
     meeting.performance["model_load_seconds"] = 0.0 if was_loaded else load_seconds
     if settings.keep_audio:
         meeting.audio = store.save_audio(meeting.id, data, suffix)
+    stats.record_transcription(store.root, meeting.performance)
     store.save(meeting)
     return meeting.to_dict()
 
@@ -261,6 +271,7 @@ def meeting_action_items(
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     history: list[dict[str, str]] = Field(default_factory=list)
+    fresh: bool = False  # skip the answer cache ("Ask again")
 
 
 def get_meeting_agent() -> MeetingAgent:
@@ -283,6 +294,24 @@ def ask(
     agent: MeetingAgent | Exception = Depends(_agent_dep),
 ) -> StreamingResponse:
     meeting = _meeting(meeting_id, store)
+
+    # 1. Small talk: answered without the model (and without counting against the limit).
+    reply = shortcuts.small_talk(body.question)
+    if reply:
+        event = shortcuts.instant_answer(reply, "small_talk")
+        stats.record_answer(store.root, event)
+        return StreamingResponse(iter([_line(event)]), media_type="application/x-ndjson")
+
+    # 2. Answer cache: same standalone question, same set of meetings -> stored answer.
+    ctx_key = shortcuts.context_key(store.list())
+    key = shortcuts.cache_key(body.question, body.history)
+    hit = None if body.fresh else shortcuts.find_cached(meeting, key, ctx_key)
+    if hit:
+        event = shortcuts.instant_answer(hit["text"], "cache", model=hit.get("model") or "none", cached=hit)
+        stats.record_answer(store.root, event, cached_from=hit)
+        return StreamingResponse(iter([_line(event)]), media_type="application/x-ndjson")
+
+    # 3. The agent. Only this path counts against the per-IP question limit.
     ratelimit.questions.check(ratelimit.client_ip(request), get_settings().questions_per_hour)
 
     def save_draft(draft: dict[str, Any]) -> None:
@@ -304,23 +333,36 @@ def ask(
         try:
             for event in agent.run(body.question, ctx, body.history):
                 if event["type"] == "answer":
-                    _log_answer(meeting, body.question, event, store)
+                    _log_answer(meeting, body.question, event, store, ctx_key, key)
+                    stats.record_answer(store.root, event)
                 yield _line(event)
         except Exception as exc:  # report inside the stream; headers are already sent
             log.exception("agent run failed")
-            yield _line({"type": "error", "message": f"The agent stopped: {exc}"})
+            stats.record_error(store.root)
+            if is_rate_limit_error(exc):
+                message = ("The free LLM quota is used up for this minute (tokens per minute). "
+                           "Wait about a minute and ask again.")
+            else:
+                message = f"The agent stopped: {exc}"
+            yield _line({"type": "error", "message": message})
 
     return StreamingResponse(events(), media_type="application/x-ndjson")
 
 
-def _log_answer(meeting: Meeting, question: str, answer: dict[str, Any], store: MeetingStore) -> None:
-    """Keep every Q&A with the meeting: the chat survives a reload, and it is an audit trail."""
-    keep = ("text", "citations", "grounded", "latency_ms", "llm_calls", "tool_calls", "input_tokens", "output_tokens", "retries", "model")
+def _log_answer(
+    meeting: Meeting, question: str, answer: dict[str, Any], store: MeetingStore, ctx_key: str, key: str
+) -> None:
+    """Keep every Q&A with the meeting: the chat survives a reload, it's an audit trail, and it's the answer cache."""
+    keep = ("text", "citations", "grounded", "latency_ms", "llm_calls", "tool_calls", "input_tokens", "output_tokens",
+            "retries", "model", "tools_used")
     meeting.qa.append(
         {
             "question": question,
             "asked_at": datetime.now(UTC).isoformat(timespec="seconds"),
             **{k: answer.get(k) for k in keep},
+            "norm": key,
+            "context": ctx_key,
+            "cacheable": shortcuts.cacheable(answer),
         }
     )
     meeting.qa = meeting.qa[-100:]

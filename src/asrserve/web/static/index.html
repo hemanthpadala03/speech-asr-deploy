@@ -123,6 +123,11 @@
           <h2 id="libTitle" class="section-title">Meetings on record</h2>
           <p class="section-lede">Each meeting is stored with its transcript, timings, questions and answers. The agent can look across all of them, so it can answer things like "did James send the data he promised last week?"</p>
           <ol class="meeting-list" id="meetingList"></ol>
+          <div class="usage" id="usage" hidden>
+            <h3 class="usage-title">What questions cost here</h3>
+            <p class="usage-lede">Measured on every answer. Cached answers and small talk skip the LLM. Cache savings are the exact cost of the original answer; small-talk savings are estimated from the average model call.</p>
+            <dl class="usage-grid" id="usageGrid"></dl>
+          </div>
         </div>
       </section>
 

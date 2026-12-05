@@ -29,6 +29,9 @@ audio ─► faster-whisper (int8, VAD, batched) ─► timestamped segments ─
   promised?"), citing both.
 - **Hybrid retrieval.** BM25 for names and numbers plus a quantized ONNX embedding model
   (bge-small via fastembed) for paraphrases, merged with reciprocal rank fusion.
+- **Cheap by design.** Small talk never reaches the LLM. Repeated questions come from a cache
+  that clears itself when meetings change. Rate limits are waited out or sent to a fallback model.
+  Every answer reports its tokens and time, and `/api/stats` shows what the shortcuts saved.
 - **Ready for a public demo.** Each browser gets its own workspace. Uploads and questions
   are rate-limited per IP, recordings have a length cap, and everything runs in one Docker
   image with both models baked in.
@@ -55,7 +58,7 @@ later) and press **Check follow-ups**.
 ## Measure it
 
 ```bash
-pytest -q                                          # 64 tests, mocked, no network
+pytest -q                                          # 69 tests, mocked, no network
 python scripts/eval_retrieval.py                   # recall@k / MRR of transcript search
 python scripts/eval_agent.py                       # agent: correctness, citations, latency (uses the LLM)
 python scripts/benchmark_asr.py talk.mp3           # Whisper: sequential vs VAD vs batched
@@ -76,9 +79,9 @@ Whisper small: 67.3 s (0.28). See [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md).
 | `src/asrserve/api/` | FastAPI: `/api/*` for the web app, plus the original `/transcribe` and `/agent/*` routes, `/health`, `/metrics` |
 | `src/asrserve/web/static/` | The web app: plain HTML, CSS and JavaScript, no build step |
 | `docker/` | Image with both models pre-downloaded, compose file |
-| `scripts/deploy_cloudrun.sh`, `cloudbuild.yaml` | One-command deploy to Google Cloud Run |
+| `scripts/deploy_cloudrun.sh`, `cloudbuild*.yaml` | One-command deploy to Google Cloud Run, and continuous deployment on every push |
 | `infra/terraform/`, `automations/n8n/` | AWS ECS Fargate design and an n8n Slack workflow (designed, not applied) |
-| `docs/` | [Agent design](docs/AGENT.md), [deployment](docs/DEPLOY.md), [architecture](docs/ARCHITECTURE.md), [prompt engineering](docs/PROMPT_ENGINEERING.md), [runbook](docs/OPERATIONS_RUNBOOK.md) |
+| `docs/` | [Agent design](docs/AGENT.md), [cost and latency](docs/COST_AND_LATENCY.md), [deployment](docs/DEPLOY.md), [architecture](docs/ARCHITECTURE.md), [prompt engineering](docs/PROMPT_ENGINEERING.md), [runbook](docs/OPERATIONS_RUNBOOK.md) |
 
 ## Configuration
 

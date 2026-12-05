@@ -61,6 +61,27 @@ that moment.
 The sample is a two-meeting series (kickoff, then a check-in a week later), so this can be
 shown without recording anything.
 
+## Cheap paths before the agent
+
+Every agent answer costs at least one LLM call: about 1,000 tokens of system prompt and
+tool definitions, before any transcript. Two shortcuts run first
+(`agents/shortcuts.py`):
+
+| Path | When | Cost |
+|---|---|---|
+| Small talk | "hi", "thanks", "ok", "bye" (exact phrases, after normalising) | Fixed reply. No model call, and it doesn't count against the rate limit |
+| Answer cache | Same question (case and punctuation ignored) about the same meeting, with the same set of meetings in the workspace | Stored answer and its citations in milliseconds. The UI shows the tokens saved and an "Ask again" button |
+| Agent | Everything else | 2–5 model calls |
+
+How the cache works:
+- **Where it lives:** in each meeting's Q&A log, so it survives restarts.
+- **What it remembers:** the workspace's meeting list at the time of the answer. Adding or
+  removing a meeting invalidates every cached answer, because cross-meeting answers could change.
+- **Follow-ups:** questions like "what did he promise?" are keyed together with the question they
+  follow, so they're only reused in the same context.
+- **What's never cached:** answers that saved a draft (repeating the question should save
+  another draft), and answers with any citation that didn't match the transcript.
+
 ## Guardrails
 
 - **Step limit.** After `AGENT_MAX_STEPS` tool rounds the model must answer with tools disabled.

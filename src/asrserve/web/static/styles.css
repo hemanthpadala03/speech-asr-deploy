@@ -163,6 +163,16 @@ code { font-size: .88em; background: var(--paper); border: 1px solid var(--line)
 .facts { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); }
 .row-actions { display: flex; gap: 6px; }
 .empty { padding: 28px 8px; color: var(--muted); }
+.usage { margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--line); }
+.usage[hidden] { display: none; }
+.usage-title { font-size: 18px; font-weight: 600; }
+.usage-lede { margin-top: 6px; color: var(--muted); font-size: 14px; max-width: 70ch; }
+.usage-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 20px 0 0; border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+.usage-grid > div { padding: 16px 18px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.usage-grid > div:nth-child(4n) { border-right: 0; }
+.usage-grid dt { font-size: 13px; color: var(--muted); }
+.usage-grid dd { margin: 4px 0 0; font-size: 22px; font-weight: 500; letter-spacing: -0.01em; }
+.usage-grid dd small { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 400; color: var(--faint); letter-spacing: 0; }
 .pillars { list-style: none; padding: 0; margin: 44px 0 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; }
 .pillars li { border-top: 2px solid var(--ink); padding-top: 20px; }
 .pillar-n { font-family: var(--serif); font-size: 28px; color: var(--accent); }
@@ -323,6 +333,9 @@ code { font-size: .88em; background: var(--paper); border: 1px solid var(--line)
   .hero-grid { grid-template-columns: 1fr; gap: 40px; padding-top: 52px; padding-bottom: 60px; }
   .preview { max-width: 620px; }
   .pillars { grid-template-columns: 1fr 1fr; }
+  .usage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .usage-grid > div:nth-child(4n) { border-right: 1px solid var(--line); }
+  .usage-grid > div:nth-child(2n) { border-right: 0; }
   .work { grid-template-columns: minmax(0, 1fr); }
   .lines, .chat { max-height: 65vh; }
   .speechmap { grid-template-columns: auto 1fr; }
