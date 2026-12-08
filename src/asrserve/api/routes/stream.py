@@ -14,6 +14,8 @@ Decoding uses Whisper with the LocalAgreement-2 policy (asrserve.streaming).
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import logging
 import time
 
 import numpy as np
@@ -22,6 +24,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from asrserve.config import get_settings
 from asrserve.streaming.local_agreement import LocalAgreementStreamer
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 
 _sessions = 0
@@ -114,12 +117,11 @@ async def stream(ws: WebSocket) -> None:
         await ws.close()
     except WebSocketDisconnect:
         pass
-    except Exception as exc:  # report, don't crash the server
-        try:
+    except Exception as exc:  # report to the client, do not crash the server
+        log.exception("streaming session failed")
+        with contextlib.suppress(Exception):
             await ws.send_json({"type": "error", "detail": f"Streaming failed: {exc}"})
             await ws.close()
-        except Exception:
-            pass
     finally:
         async with _lock:
             _sessions -= 1

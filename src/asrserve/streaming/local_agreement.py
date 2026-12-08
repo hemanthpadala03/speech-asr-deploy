@@ -126,7 +126,7 @@ class LocalAgreementStreamer:
         if length <= self.buffer_trim_sec or not self.committed:
             return
         cut_time = self.committed[-1].end
-        cut = int(round((cut_time - self.buffer_offset) * SAMPLE_RATE))
+        cut = round((cut_time - self.buffer_offset) * SAMPLE_RATE)
         if 0 < cut < self.audio.size:
             self.audio = self.audio[cut:]
             self.buffer_offset = cut_time

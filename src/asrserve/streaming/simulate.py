@@ -51,7 +51,7 @@ class StreamRun:
 def simulate(streamer: Streamer, audio: np.ndarray, chunk_sec: float, clock=time.perf_counter) -> StreamRun:
     audio = np.asarray(audio, dtype=np.float32)
     duration = audio.size / SAMPLE_RATE
-    step = max(int(round(chunk_sec * SAMPLE_RATE)), 1)
+    step = max(round(chunk_sec * SAMPLE_RATE), 1)
     now = 0.0  # simulated stream clock
     compute = 0.0
     lags: list[float] = []
