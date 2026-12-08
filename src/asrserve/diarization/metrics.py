@@ -37,7 +37,7 @@ def _best_mapping(overlap: np.ndarray) -> list[tuple[int, int]]:
     except ImportError:
         pass
     if min(r, h) <= 7 and max(r, h) <= 9:
-        best, best_score = [], -1.0
+        best, best_score = [], -np.inf
         if h >= r:
             for perm in permutations(range(h), r):
                 s = sum(overlap[i, j] for i, j in enumerate(perm))
