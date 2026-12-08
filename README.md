@@ -37,6 +37,14 @@ audio ─► faster-whisper (int8, VAD, batched) ─► timestamped segments ─
 - **Cheap by design.** Small talk never reaches the LLM. Repeated questions come from a cache
   that clears itself when meetings change. Rate limits are waited out or sent to a fallback model.
   Every answer reports its tokens and time, and `/api/stats` shows what the shortcuts saved.
+- **Live transcription (streaming).** The **Live** page sends microphone audio over a WebSocket
+  in 100 ms frames; the server re-decodes a growing buffer with Whisper and only commits words
+  that two consecutive decodes agree on (LocalAgreement-2), so the grey tail can still change
+  but black text is final. Benchmarked against a native streaming model (Emformer RNN-T), below.
+- **Who spoke when (speaker diarization).** Uploads can be labelled "Speaker 1, Speaker 2…":
+  pyannote segmentation + a speaker-embedding model + clustering, all ONNX on CPU (sherpa-onnx,
+  no torch). Each transcript segment gets the speaker who talks most during it. Talk time per
+  speaker is shown and is a tool for the agent.
 - **Ready for a public demo.** Each browser gets its own workspace. Uploads and questions
   are rate-limited per IP, recordings have a length cap, and everything runs in one Docker
   image with both models baked in.
@@ -117,11 +125,97 @@ small-talk shortcut.
 
 ![Agent vs one-shot RAG](docs/images/bench_agent_vs_rag.png)
 
+## Streaming: latency vs accuracy
+
+`python scripts/streaming_bench.py` replays 73 LibriSpeech clips (8 min) in simulated real time on
+the i5-12450H laptop CPU and measures, per word, how long after it was spoken it became final.
+
+| Configuration | WER | Median word lag | p90 word lag | Real-time factor |
+|---|---|---|---|---|
+| Whisper base.en, whole clip (offline) | 9.3% | n/a | n/a | 0.15 |
+| Whisper base.en streaming, decode every 0.5 s | 11.7% | 11.1 s | 24.5 s | 3.08 |
+| Whisper base.en streaming, every 1 s | 10.2% | 3.2 s | 9.7 s | 1.37 |
+| Whisper base.en streaming, every 2 s | 10.6% | 3.7 s | 5.6 s | 0.55 |
+| Whisper small.en, whole clip (offline) | 5.7% | n/a | n/a | 0.43 |
+| Whisper small.en streaming, every 1 s | 6.7% | 14.5 s | 40.3 s | 3.90 |
+| Emformer RNN-T (torchaudio), 160 ms segments | 7.5% | 0.25 s | 0.27 s | 0.58 |
+
+![Streaming latency vs accuracy](docs/images/streaming_latency_wer.png)
+
+What this shows:
+- Streaming costs Whisper about 1-2 WER points against decoding the whole clip.
+- Whisper was trained on 30-second windows, so streaming means decoding the same audio again and
+  again. Decoding more often only lowers latency while the CPU keeps up: below 2 s steps
+  (real-time factor above 1) the decoder falls behind and the lag grows through the clip
+  (11 s median at 0.5 s steps). The live demo therefore decodes every 2 s.
+- A model built for streaming (Emformer RNN-T, trained on LibriSpeech) gives words a quarter of a
+  second after they are spoken, at a WER between Whisper base and small. The catch: it is trained
+  on read audiobooks only and needs PyTorch, which would triple the image size, so the demo keeps
+  Whisper and this stays a measured comparison.
+
+Full table with first-word time and finalisation time: [benchmarks/streaming/RESULTS.md](benchmarks/streaming/RESULTS.md).
+
+## Speaker diarization: who spoke when
+
+`python scripts/diarization_bench.py` (laptop CPU, i5-12450H). DER = missed speech + false alarm
++ speaker confusion as a share of speech, overlap scored, no collar unless stated.
+
+**Synthetic conversations.** 2-6 LibriSpeech test-clean speakers taking turns (12+ turns each).
+Speakers are split in half: 16 conversations from one half chose the model and the clustering
+threshold, 40 conversations (66 min) from the other half are the test.
+
+| Speaker-embedding model | DER, speaker count given | DER, count estimated | Count right | Real-time factor |
+|---|---|---|---|---|
+| NeMo TitaNet-small (selected on dev) | 12.5% | 12.7% | 98% | 0.14 |
+| NeMo TitaNet-large | 12.1% | 12.4% | 92% | 0.31 |
+| WeSpeaker ResNet34 | 15.8% | 17.8% | 65% | 0.28 |
+| WeSpeaker CAM++ | 30.9% | 33.4% | 35% | 0.17 |
+
+![Diarization error by speaker count and error type](docs/images/diarization_der.png)
+
+**Real meetings (AMI).** All 16 AMI test meetings (9.1 h, Mix-Headset), standard `only_words`
+reference, scored in the UEM, no collar:
+
+| | DER | Miss | False alarm | Confusion |
+|---|---|---|---|---|
+| Speaker count given | 20.9% | 8.9% | 4.3% | 7.7% |
+| Speaker count given, 0.25 s collar | 14.4% | | | |
+| Speaker count estimated | 31.0% | | | |
+
+For scale, pyannote's own speaker-diarization-3.1 reports 18.8% on the same setup with the count
+estimated; this pipeline uses the same segmentation model but simpler clustering.
+
+**Who said what.** Whisper base.en transcribes 3-speaker conversations; cpWER (concatenated
+minimum-permutation WER, the CHiME-6 meeting metric) counts a word as wrong if it is attributed
+to the wrong person.
+
+| Overlap | Plain WER | cpWER, true turns, per segment | per word | cpWER, diarized, per segment | per word |
+|---|---|---|---|---|---|
+| 0% | 3.7% | 3.7% | 4.1% | 12.3% | 13.5% |
+| 3% | 7.1% | 7.6% | 10.6% | 14.7% | 19.1% |
+
+What this shows:
+- On read speech the pipeline gets the number of speakers right 98% of the time; most of the
+  remaining DER is boundary placement (a 0.25 s collar removes a third of it on AMI).
+- The speaker-count threshold tuned on clean read speech does not transfer to meetings: on AMI it
+  finds 8-23 speakers instead of 3-4 and DER rises from 21% to 31%. Giving the count fixes it,
+  so the upload form offers it. Tuning on in-domain meeting data is the obvious next step.
+- I expected splitting Whisper segments at speaker changes using word timestamps to help. It made
+  things worse in every setting: the timestamps drift near turn boundaries, so the app labels whole
+  segments instead.
+- Attributing words to speakers costs about 9 WER points on top of recognition (3.7% to 12.3%).
+- Noise up to 10 dB SNR barely matters; at 0 dB DER rises to 17%. The synthetic overlap is low
+  (at most 13% of speech), so the overlap sweep is weak evidence; AMI is the better test of that.
+
+Full tables: [benchmarks/diarization/RESULTS.md](benchmarks/diarization/RESULTS.md).
+
 ## Repository map
 
 | Path | What's there |
 |---|---|
 | `src/asrserve/inference/` | Whisper wrapper: VAD, batched decoding, timings, a bounded cache of loaded models |
+| `src/asrserve/streaming/` | LocalAgreement-2 streaming over Whisper, Emformer RNN-T baseline, real-time replay simulator; WebSocket at `/ws/stream` |
+| `src/asrserve/diarization/` | Speaker diarization (sherpa-onnx), DER and cpWER metrics, synthetic conversation builder, LibriSpeech/AMI loaders |
 | `src/asrserve/meetings/` | Meeting store (per-workspace JSON plus audio), chunking, BM25, embeddings, RRF, cross-meeting index |
 | `src/asrserve/agents/meeting_agent.py` | The agent loop, tools, guardrails, citation checking, retries on malformed tool calls |
 | `src/asrserve/agents/` | Provider-agnostic LLM client, versioned prompts, assistant config, prompt eval harness |
@@ -148,7 +242,8 @@ All settings are environment variables (see `env.example`). The ones that matter
 
 ## Known gaps
 
-- No speaker diarization yet. Names come from self-introductions or typed transcripts.
+- Speaker labels come from voice clustering ("Speaker 1"), not names; the agent maps them to names only when people introduce themselves. On real meetings, give the number of speakers: estimated counts over-split (see the diarization benchmark).
+- Live transcription handles one stream at a time on the demo (2 CPUs) and caps a session at 60 s.
 - No PII redaction before transcripts reach the LLM provider. Don't use it on confidential calls.
 - No user accounts. Workspaces are random browser ids, which keeps visitors apart but isn't authentication.
 - JSON files and in-memory indexes suit tens of meetings per workspace. For more, use Postgres + pgvector.

@@ -195,9 +195,64 @@
     if (parts.length) { $("benchTablesBody").innerHTML = parts.join(""); show("benchTables"); }
   }
 
+
+  // ------------------------------------------------------------ streaming
+  function streaming(sr) {
+    const rows = (sr?.results || []).filter((r) => !r.skipped);
+    if (!rows.length) return;
+    show("cardStream");
+    const m = sr.meta || {};
+    $("streamNote").textContent = `${m.clips} LibriSpeech clips (${m.audio_minutes} min) replayed in real time on ${m.cpu || "a laptop CPU"}. Word lag = time from the end of a word in the audio until it is final. Dashed lines: offline Whisper, which only answers after the whole clip.`;
+    const live = rows.filter((r) => r.chunk_sec != null && r.word_lag?.median != null);
+    const color = (r) => (r.name.startsWith("Emformer") ? C.before : r.name.includes("small") ? C.third : C.after);
+    const offline = rows.filter((r) => r.chunk_sec == null);
+    draw("chStream", {
+      type: "scatter",
+      data: { datasets: live.map((r) => ({ label: r.name, data: [{ x: r.word_lag.median, y: +(r.wer * 100).toFixed(2) }], backgroundColor: color(r), borderColor: "#fff", borderWidth: 2, pointRadius: 7, pointHoverRadius: 9 }))
+        .concat(offline.map((r) => ({ type: "line", label: r.name, data: [{ x: 0, y: +(r.wer * 100).toFixed(2) }, { x: Math.max(...live.map((l) => l.word_lag.median), 1) * 1.1, y: +(r.wer * 100).toFixed(2) }], borderColor: "#94a3b8", borderDash: [5, 4], borderWidth: 1, pointRadius: 0 }))) },
+      options: {
+        scales: { x: { type: "linear", beginAtZero: true, title: { display: true, text: "Median word lag in seconds (lower = more live)" } }, y: { beginAtZero: true, title: { display: true, text: "Word error rate (%)" } } },
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: WER ${c.parsed.y}%${c.dataset.type === "line" ? "" : `, lag ${c.parsed.x} s`}` } } },
+      },
+    });
+    $("streamTable").innerHTML = `<tr><th>Configuration</th><th>WER</th><th>Median word lag</th><th>p90 word lag</th><th>Real-time factor</th></tr>` +
+      rows.map((r) => `<tr><td>${esc(r.name)}</td><td>${pct(r.wer, 1)}</td><td>${r.word_lag?.median != null ? num(r.word_lag.median, 2) + " s" : "after the clip"}</td><td>${r.word_lag?.p90 != null ? num(r.word_lag.p90, 2) + " s" : ""}</td><td>${num(r.rtf, 2)}</td></tr>`).join("");
+  }
+
+  function diarization(dr) {
+    const embs = Object.entries(dr?.embeddings || {});
+    if (!embs.length) return;
+    show("cardDiar");
+    const m = dr.meta || {};
+    const sel = dr.selected || {};
+    $("diarNote").textContent = `${m.test_conversations} synthetic conversations (${m.test_minutes} min, 2-6 speakers) from LibriSpeech speakers never used for tuning. DER with the number of speakers estimated; the clustering threshold was set on separate dev speakers.`;
+    const ns = Object.keys(embs[0][1].by_speakers);
+    const palette = [C.after, C.before, C.third, C.muted];
+    draw("chDiar", {
+      type: "line",
+      data: { labels: ns, datasets: embs.map(([name, e], i) => ({ label: name, data: ns.map((n) => +(e.by_speakers[n].estimated.der * 100).toFixed(1)), borderColor: palette[i % 4], backgroundColor: palette[i % 4], borderWidth: 2, pointRadius: 4 })) },
+      options: {
+        scales: { x: { title: { display: true, text: "Speakers in the conversation" } }, y: { beginAtZero: true, title: { display: true, text: "Diarization error rate (%)" } } },
+        plugins: { tooltip: { callbacks: { label: (c) => `${c.dataset.label}: DER ${c.parsed.y}%` } } },
+      },
+    });
+    let html = `<tr><th>Test</th><th>DER, speakers given</th><th>DER, speakers estimated</th></tr>`;
+    const e = dr.embeddings[sel.embedding];
+    if (e) html += `<tr><td>Synthetic, ${esc(sel.embedding)}</td><td>${pct(e.test_oracle.der, 1)}</td><td>${pct(e.test_estimated.der, 1)}</td></tr>`;
+    const ami = dr.ami?.by_embedding?.[sel.embedding];
+    if (ami) html += `<tr><td>AMI meetings (${dr.ami.meetings.length}, ${num(dr.ami.hours, 1)} h)</td><td>${pct(ami.oracle.der, 1)}</td><td>${pct(ami.estimated.der, 1)}</td></tr>`;
+    for (const r of dr.attribution?.rows || []) {
+      html += `<tr><td>Who said what, ${pct(r.overlap_share, 0)} overlap (cpWER)</td><td colspan="2">plain WER ${pct(r.plain, 1)}; per segment ${pct(r.system_segment, 1)}; per word ${pct(r.system_word, 1)}</td></tr>`;
+    }
+    $("diarTable").innerHTML = html;
+  }
+
   async function showBench(api) {
-    let res = null, st = null;
+    let res = null, st = null, sr = null;
     try { const r = await fetch("/static/benchmarks.json", { cache: "no-store" }); if (r.ok) res = await r.json(); } catch { /* none yet */ }
+    try { const r = await fetch("/static/streaming.json", { cache: "no-store" }); if (r.ok) sr = await r.json(); } catch { /* none yet */ }
+    let dr = null;
+    try { const r = await fetch("/static/diarization.json", { cache: "no-store" }); if (r.ok) dr = await r.json(); } catch { /* none yet */ }
     try { st = await api("/api/stats"); } catch { /* optional */ }
     $("benchEmpty").hidden = Boolean(res);
     if (res) {
@@ -218,6 +273,8 @@
       agent(res.agent);
       llm(res.llm_quant);
     }
+    streaming(sr);
+    diarization(dr);
     usage(st);
   }
 

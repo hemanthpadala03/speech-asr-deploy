@@ -33,7 +33,7 @@ def _call(server, name, args=None):
 
 def test_tools_are_listed_and_read_only(mcp_env):
     tools = {t.name for t in asyncio.run(mcp_env.mcp.list_tools())}
-    assert tools == {"list_meetings", "search_meetings", "read_transcript", "get_action_items", "get_summary"}
+    assert tools == {"list_meetings", "search_meetings", "read_transcript", "get_action_items", "get_summary", "get_speaker_stats"}
 
 
 def test_empty_workspace_starts_with_the_sample_series(mcp_env):

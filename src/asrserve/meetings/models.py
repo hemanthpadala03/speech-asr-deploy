@@ -86,6 +86,28 @@ class Meeting:
                 seen.setdefault(s.speaker, None)
         return list(seen)
 
+    def speaker_stats(self) -> list[dict[str, Any]]:
+        """Talk time, turns and words per labelled speaker, most talkative first."""
+        stats: dict[str, dict[str, Any]] = {}
+        prev = None
+        for s in self.segments:
+            if not s.speaker:
+                prev = None
+                continue
+            st = stats.setdefault(s.speaker, {"speaker": s.speaker, "seconds": 0.0, "turns": 0, "words": 0,
+                                              "first": s.start, "last": s.end})
+            st["seconds"] += max(s.end - s.start, 0.0)
+            st["words"] += len(s.text.split())
+            st["turns"] += s.speaker != prev
+            st["last"] = s.end
+            prev = s.speaker
+        total = sum(v["seconds"] for v in stats.values()) or 1.0
+        out = sorted(stats.values(), key=lambda v: -v["seconds"])
+        for v in out:
+            v["share"] = round(v["seconds"] / total, 3)
+            v["seconds"] = round(v["seconds"], 1)
+        return out
+
     @property
     def end_time(self) -> float:
         if self.duration:
@@ -109,6 +131,7 @@ class Meeting:
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["speakers"] = self.speakers
+        d["speaker_stats"] = self.speaker_stats()
         return d
 
     def summary_dict(self) -> dict[str, Any]:
@@ -130,5 +153,6 @@ class Meeting:
     def from_dict(cls, d: dict[str, Any]) -> Meeting:
         d = dict(d)
         d.pop("speakers", None)
+        d.pop("speaker_stats", None)
         d["segments"] = [Segment(**s) for s in d.get("segments", [])]
         return cls(**d)

@@ -104,6 +104,7 @@ code { font-size: .88em; background: var(--paper); border: 1px solid var(--line)
 .more[open] { flex-basis: 100%; }
 .more-grid { display: grid; gap: 12px; margin-top: 12px; }
 .more-grid label { display: grid; gap: 4px; }
+.more-grid label[hidden] { display: none; }
 .more-grid .check { display: flex; gap: 8px; align-items: center; }
 .model-hint { margin-top: 8px; font-size: 13px; color: var(--muted); }
 .drop-hint { margin-top: 14px; font-size: 13px; color: var(--faint); }
@@ -395,3 +396,19 @@ code { font-size: .88em; background: var(--paper); border: 1px solid var(--line)
 .mcp-hint { margin-top: 10px; font-size: 13px; color: var(--muted); line-height: 1.55; }
 @media (max-width: 860px) { .mcp-wrap { grid-template-columns: 1fr; gap: 20px; } }
 .mcp-lede code { white-space: nowrap; }
+
+/* ---------------------------------------------------------------- live */
+.live-body { padding-top: 8px; padding-bottom: 64px; }
+.live-stats[hidden] { display: none; }
+.live-controls { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.live-status { color: var(--muted); font-size: 14px; }
+.live-status.on::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); margin-right: 8px; vertical-align: middle; }
+.live-meter { height: 4px; background: var(--line); border-radius: 2px; margin: 18px 0 14px; overflow: hidden; }
+.live-meter span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .08s linear; }
+.live-transcript { min-height: 220px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 22px 24px; font-size: 20px; line-height: 1.6; color: var(--ink); }
+.live-transcript .partial { color: var(--faint); }
+.live-hint { color: var(--faint); font-size: 16px; }
+.live-stats { display: flex; gap: 28px; margin: 14px 0 6px; font-size: 14px; }
+.live-stats dt { color: var(--muted); }
+.live-stats dd { margin: 0; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .live-meter span { transition: none; } }

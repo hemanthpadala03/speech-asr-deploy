@@ -28,6 +28,21 @@ class Settings(BaseSettings):
     # Sizes users may pick in the web app (comma-separated). Trim this on small servers.
     asr_allowed_models: str = "tiny,base,small,medium,large-v3-turbo"
 
+    # Live streaming transcription (WebSocket /ws/stream)
+    stream_enabled: bool = True
+    stream_model_size: str = ""  # empty = asr_model_size (already loaded, no extra RAM)
+    stream_chunk_sec: float = 2.0  # decode after this much new audio (1 s falls behind on 2 CPUs, see benchmarks/streaming)
+    stream_max_seconds: float = 60  # per session, protects the public demo
+    stream_max_sessions: int = 1  # concurrent live sessions per instance
+
+    # Speaker diarization ("who spoke when", sherpa-onnx; off if the package is missing)
+    diarization_enabled: bool = True
+    diarization_models_dir: str = "models/diarization"  # ONNX models, downloaded on first use
+    diarization_embedding: str = "titanet-small"
+    # Clustering distance when the speaker count is unknown; 0.8 was best on the LibriSpeech dev
+    # conversations. On AMI meetings it over-counts speakers, so giving the count is better there.
+    diarization_threshold: float = 0.8
+
     # Meeting memory + agent
     meetings_dir: str = "data/meetings"  # one JSON file per meeting
     embedding_model: str = "BAAI/bge-small-en-v1.5"  # fastembed (ONNX, CPU); keyword-only if not installed

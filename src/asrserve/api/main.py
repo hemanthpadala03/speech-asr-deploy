@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from asrserve.api.middleware import request_context_middleware
-from asrserve.api.routes import agent, health, meetings, transcribe
+from asrserve.api.routes import agent, health, meetings, stream, transcribe
 from asrserve.meetings.retrieval import warm_embedder_in_background
 from asrserve.monitoring.metrics import instrument
 
@@ -60,6 +60,7 @@ app.include_router(health.router, tags=["health"])
 app.include_router(transcribe.router, tags=["transcribe"])
 app.include_router(agent.router, tags=["agent"])
 app.include_router(meetings.router, tags=["meetings"])
+app.include_router(stream.router, tags=["stream"])
 if _mcp_route is not None:
     app.router.routes.append(_mcp_route)  # POST /mcp: MCP clients (Claude Desktop, Cursor, ...)
 

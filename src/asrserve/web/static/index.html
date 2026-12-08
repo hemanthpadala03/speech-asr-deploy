@@ -32,6 +32,7 @@
       <nav class="main-nav" aria-label="Main">
         <a href="#/" class="nav-link">Meetings</a>
         <a href="#/how" class="nav-link">How it works</a>
+        <a href="#/live" class="nav-link">Live</a>
         <a href="#/benchmarks" class="nav-link">Benchmarks</a>
         <a href="/docs" class="nav-link" target="_blank" rel="noopener">API</a>
         <a class="btn btn-primary" href="#/new">New meeting</a>
@@ -69,6 +70,17 @@
                         <select id="optMode">
                           <option value="0">Sequential, one 30 s window at a time (most accurate)</option>
                           <option value="8">Batched, 8 speech chunks in parallel (faster)</option>
+                        </select>
+                      </label>
+                      <label id="optSpeakersRow" hidden>Speaker labels
+                        <select id="optSpeakers">
+                          <option value="0">Detect automatically (give the number if you know it)</option>
+                          <option value="2">2 speakers</option>
+                          <option value="3">3 speakers</option>
+                          <option value="4">4 speakers</option>
+                          <option value="5">5 speakers</option>
+                          <option value="6">6 speakers</option>
+                          <option value="-1">Off</option>
                         </select>
                       </label>
                       <label>Beam size
@@ -180,6 +192,31 @@
       </section>
     </div>
 
+    <!-- ============================================================ LIVE -->
+    <div id="viewLive" class="view" hidden>
+      <section class="bench-head">
+        <div class="container">
+          <p class="eyebrow">Live transcription</p>
+          <h1 class="section-title">Words appear while you speak</h1>
+          <p class="section-lede">Your microphone audio streams to the server in small pieces. Whisper re-reads the recent audio every second, and a word is only fixed once two readings in a row agree on it (LocalAgreement-2). Fixed words are dark; the grey tail is the current guess and may still change.</p>
+        </div>
+      </section>
+      <div class="container live-body">
+        <div class="live-controls">
+          <button class="btn btn-primary" id="liveBtn" type="button">Start speaking</button>
+          <span class="live-status" id="liveStatus" role="status">Microphone off</span>
+        </div>
+        <div class="live-meter" aria-hidden="true"><span id="liveLevel"></span></div>
+        <div class="live-transcript" id="liveText" aria-live="polite"><span class="live-hint">Press start and talk for up to a minute. English works best.</span></div>
+        <dl class="live-stats" id="liveStats" hidden>
+          <div><dt>Audio sent</dt><dd id="lsAudio">0 s</dd></div>
+          <div><dt>Last decode</dt><dd id="lsDecode">-</dd></div>
+          <div><dt>Decodes</dt><dd id="lsCalls">0</dd></div>
+        </dl>
+        <p class="bench-note">How fast and how accurate is this compared with a model built for streaming? See the streaming results on the <a href="#/benchmarks">Benchmarks</a> page.</p>
+      </div>
+    </div>
+
     <!-- ============================================================ BENCHMARKS -->
     <div id="viewBench" class="view" hidden>
       <section class="bench-head">
@@ -203,6 +240,8 @@ python scripts/benchmark_suite.py --audio path/to/meeting.mp3</pre>
         </section>
         <div class="bench-grid">
           <section class="bench-card" id="cardSpeedAcc" hidden><h3>Whisper: speed vs accuracy</h3><p class="bench-note">Lower left is better. Green circles: int8 on CPU, orange squares: float32 on CPU, violet triangles: GPU. Hover a point for its model.</p><div class="chart-box"><canvas id="chSpeedAcc"></canvas></div></section>
+          <section class="bench-card" id="cardStream" hidden><h3>Streaming: latency vs accuracy</h3><p class="bench-note" id="streamNote"></p><div class="chart-box"><canvas id="chStream"></canvas></div><div class="table-wrap"><table class="bench-table" id="streamTable"></table></div></section>
+          <section class="bench-card" id="cardDiar" hidden><h3>Speaker diarization: who spoke when</h3><p class="bench-note" id="diarNote"></p><div class="chart-box"><canvas id="chDiar"></canvas></div><div class="table-wrap"><table class="bench-table" id="diarTable"></table></div></section>
           <section class="bench-card" id="cardQuant" hidden><h3>int8 vs float32</h3><p class="bench-note">Same model, same clips. Processing time, then memory. Hover a bar for the change.</p><div class="chart-box"><canvas id="chQuant"></canvas></div><div class="chart-box" id="chQuantMemBox" hidden><canvas id="chQuantMem"></canvas></div></section>
           <section class="bench-card" id="cardDecoding" hidden><h3>Decoding settings on a real meeting</h3><p class="bench-note" id="decNote"></p><div class="chart-box"><canvas id="chDecoding"></canvas></div></section>
           <section class="bench-card" id="cardRetrieval" hidden><h3>Retrieval: keyword vs hybrid</h3><p class="bench-note">Share of gold questions whose answer is in the top k passages.</p><div class="chart-box"><canvas id="chRetrieval"></canvas></div></section>
@@ -305,6 +344,7 @@ python scripts/benchmark_suite.py --audio path/to/meeting.mp3</pre>
 
   <div class="drop-overlay" id="dropOverlay" hidden><p>Drop the recording to transcribe it</p></div>
   <script src="/static/bench.js"></script>
+  <script src="/static/live.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>
