@@ -87,6 +87,19 @@
     const h = location.hash || "#/";
     const m = h.match(/^#\/m\/([\w-]+)(?:\?t=([\d.]+))?/);
     if (m) return openMeetingById(m[1], m[2] ? Number(m[2]) : null);
+    $("viewLive").hidden = true;
+    if (h !== "#/live") window.asrLive?.stop();
+    if (h === "#/live") {
+      $("viewLibrary").hidden = true;
+      $("viewMeeting").hidden = true;
+      $("viewBench").hidden = true;
+      $("viewLive").hidden = false;
+      $("audio").pause();
+      setNav("#/live");
+      document.title = "Live transcription: asrserve";
+      window.scrollTo(0, 0);
+      return;
+    }
     if (h === "#/benchmarks") {
       $("viewLibrary").hidden = true;
       $("viewMeeting").hidden = true;
@@ -120,6 +133,7 @@
         $("dropHint").append(` Recordings up to ${lim.max_audio_minutes} minutes on this server.`);
       }
       renderModelPicker(info.asr);
+      $("optSpeakersRow").hidden = !info.diarization?.available;
       const loaded = info.asr.models.filter((m) => m.loaded).map((m) => m.name);
       const retrieval = info.retrieval.mode === "hybrid"
         ? `<b>Hybrid retrieval</b>, BM25 + ${esc(info.retrieval.embedding_model.split("/").pop())}`
@@ -266,6 +280,7 @@
     form.append("batch_size", $("optMode").value);
     form.append("beam_size", $("optBeam").value);
     if (model) form.append("model", model);
+    if (!$("optSpeakersRow").hidden) form.append("speakers", $("optSpeakers").value);
     try {
       const meeting = await api("/api/meetings", { method: "POST", body: form });
       stopWorking();
@@ -373,7 +388,8 @@
       day(m.created_at),
       clock(m.duration || last(m.segments)?.end),
       `${m.segments.length} segments`,
-      m.speakers?.length ? `Speakers: ${m.speakers.join(", ")}` : "Speakers not labelled",
+      m.speaker_stats?.length ? `Talk time: ${m.speaker_stats.map((v) => `${v.speaker} ${Math.round(v.share * 100)}%`).join(", ")}`
+        : m.speakers?.length ? `Speakers: ${m.speakers.join(", ")}` : "Speakers not labelled",
       m.performance?.model ? `Whisper ${m.performance.model}` : null,
       m.source === "sample" ? "Typed sample, no audio" : !audioUrl ? "No recording stored for this meeting" : null,
     ].filter(Boolean);
@@ -835,6 +851,11 @@
       ["Language", `${state.meeting.language} (${Math.round((p.language_probability || 0) * 100)}% sure)`],
       ["Segments", state.meeting.segments.length],
     ];
+    if (p.diarization) {
+      const d = p.diarization;
+      rows.push(["Speaker labels", `${d.speakers_found} speaker${d.speakers_found === 1 ? "" : "s"} ${d.speakers_given ? "(number given)" : "detected"}, ${d.embedding} voice embeddings`]);
+      rows.push(["Diarization time", `${fmt(d.seconds, 2)} s, real-time factor ${fmt(d.rtf, 3)}`]);
+    }
     if (p.summary_llm) rows.push(["Summary LLM", `${p.summary_llm.model}, ${p.summary_llm.input_tokens} in / ${p.summary_llm.output_tokens} out tokens`]);
     box.replaceChildren(
       el("div", { class: "bars" }, bar("Audio", D), bar("Speech decoded", p.duration_after_vad ?? D), bar("Processing", p.asr_seconds, "asr")),

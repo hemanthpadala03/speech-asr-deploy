@@ -300,6 +300,21 @@ TOOLS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "get_speaker_stats",
+            "description": (
+                "Talk time, share of talk time, number of turns and words per speaker, plus when each first and last "
+                "spoke. For 'who talked most', 'did X say anything', participation questions. Only works when the "
+                "meeting has speaker labels."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"meeting": {"type": "string", "description": "'current' (default) or a ref like 'M1'"}},
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "save_follow_up_draft",
             "description": (
                 "Save a follow-up email draft to the current meeting. Only when the user asks for an email or "
@@ -323,6 +338,7 @@ TOOL_LABELS = {
     "read_transcript": "Reading a time range",
     "get_action_items": "Getting action items",
     "get_summary": "Getting the summary",
+    "get_speaker_stats": "Counting talk time",
     "save_follow_up_draft": "Saving a follow-up draft",
 }
 
@@ -342,7 +358,9 @@ How to work:
 - For a question with several parts, search for each part.
 - Cite every fact with the timestamp of its transcript line, in square brackets: [01:22] for the current meeting,
   [M1 01:22] for any other meeting. Only use timestamps that appear in tool results.
-- Speaker names may be missing (no diarization). If people introduce themselves ("My name is Tom"), use that and cite it.
+- Speaker names may be missing (no diarization). Labels like "Speaker 1" come from automatic voice clustering: they
+  are usually right but can slip at speaker changes. If people introduce themselves ("My name is Tom"), map the
+  label to the name and cite the line.
 - If the transcripts don't contain the answer, say so in one sentence.
 - If the user asks you to explain a concept that came up, first say what the meeting said about it (with citations),
   then you may add a short general explanation under the heading "Background (not from the meeting)", without citations.
@@ -497,6 +515,17 @@ def run_tool(name: str, args: dict[str, Any], ctx: AgentContext) -> tuple[Any, s
     if name == "get_summary":
         target = ctx.resolve(args.get("meeting"))
         return {"meeting": ctx.ref_of(target), "summary": ctx.get_summary(target)}, f"summary of {ctx.ref_of(target)}"
+
+    if name == "get_speaker_stats":
+        target = ctx.resolve(args.get("meeting"))
+        stats = target.speaker_stats()
+        prefix = ctx.prefix(target)
+        for v in stats:
+            v["first"] = f"[{prefix}{format_clock(v['first'])}]"
+            v["last"] = f"[{prefix}{format_clock(v['last'])}]"
+        if not stats:
+            return {"speakers": [], "note": "This meeting has no speaker labels."}, "no speaker labels"
+        return {"meeting": ctx.ref_of(target), "speakers": stats}, f"{len(stats)} speakers"
 
     if name == "save_follow_up_draft":
         draft = {

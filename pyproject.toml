@@ -29,6 +29,7 @@ ui = [
     "gradio>=4.44",
 ]
 bench = [
+    "soundfile>=0.12",    # reads LibriSpeech FLAC clips for the streaming benchmark
     "psutil>=5.9",        # peak memory per configuration
     "pyarrow>=14",        # reads the LibriSpeech test clips
     "matplotlib>=3.8",    # charts in docs/images
@@ -36,6 +37,11 @@ bench = [
     "duckdb>=1.0",        # SQL over benchmark results and usage logs
     "nbformat>=5.9",
     "ipykernel>=6.29",
+]
+diarization = [
+    "sherpa-onnx>=1.12",  # pyannote segmentation + speaker embeddings as ONNX, CPU, no torch
+    "scipy>=1.10",        # Hungarian matching in DER / cpWER
+    "soundfile>=0.12",
 ]
 rag = [
     "fastembed>=0.4",  # ONNX embeddings on CPU for hybrid retrieval; keyword-only without it

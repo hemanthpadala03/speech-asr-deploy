@@ -52,6 +52,7 @@ from asrserve.agents.meeting_agent import (
 from asrserve.api import ratelimit
 from asrserve.api.deps import get_case_team_copilot
 from asrserve.config import get_settings
+from asrserve.diarization import service as diarization_service
 from asrserve.inference.model import (
     MODEL_INFO,
     WhisperASR,
@@ -144,6 +145,7 @@ def info() -> dict[str, Any]:
             "embedding_model": embedding_model,
         },
         "agent": {"max_steps": s.agent_max_steps},
+        "diarization": {"available": diarization_service.available(), "embedding": s.diarization_embedding},
         "max_upload_mb": s.max_upload_mb,
         "limits": {
             "max_audio_minutes": s.max_audio_minutes or None,
@@ -177,6 +179,7 @@ async def create_meeting(
     batch_size: int = Form(0),
     beam_size: int = Form(5),
     model: str = Form(""),
+    speakers: int = Form(-1),  # -1 no speaker labels, 0 detect the number, 1-10 known number
     load_asr: Callable[[str], WhisperASR] = Depends(_asr_loader),
     store: MeetingStore = Depends(_store),
 ) -> dict[str, Any]:
@@ -207,17 +210,37 @@ async def create_meeting(
         was_loaded = model in loaded_models()
         asr = load_asr(model)  # first use downloads the model and loads it into RAM
         load_seconds = round(time.perf_counter() - t_load, 2)
+        diarize = speakers >= 0 and diarization_service.available()
         result = asr.transcribe(
             tmp_path,
             vad_filter=vad,
             batch_size=max(0, min(batch_size, 32)),
             beam_size=max(1, min(beam_size, 10)),
         )
+        diarization = None
+        if diarize:
+            try:
+                diarization = diarization_service.diarize_file(tmp_path, max(0, min(speakers, 10)))
+            except Exception:
+                log.exception("diarization failed")
     finally:
         Path(tmp_path).unlink(missing_ok=True)
 
     name = title.strip() or Path(file.filename or "Recording").stem or "Recording"
-    meeting = meeting_from_transcription(result, title=name[:120], source="recording" if source == "recording" else "upload")
+    meeting = meeting_from_transcription(
+        result,
+        title=name[:120],
+        source="recording" if source == "recording" else "upload",
+        speaker_turns=diarization.turns if diarization else None,
+    )
+    if diarization:
+        meeting.performance["diarization"] = {
+            "seconds": round(diarization.seconds, 2),
+            "rtf": round(diarization.rtf, 3),
+            "speakers_found": diarization.num_speakers,
+            "speakers_given": speakers or None,
+            "embedding": get_settings().diarization_embedding,
+        }
     meeting.performance["file_bytes"] = len(data)
     meeting.performance["model_load_seconds"] = 0.0 if was_loaded else load_seconds
     if settings.keep_audio:

@@ -1,0 +1,293 @@
+{
+  "meta": {
+    "date": "2026-12-07",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12450H",
+    "python": "3.11.3",
+    "clips": 73,
+    "audio_minutes": 8.02,
+    "dataset": "LibriSpeech (hf-internal-testing/librispeech_asr_dummy, clean, 73 clips)",
+    "decoding": "Whisper int8 on CPU, greedy (beam 1), word timestamps; LocalAgreement-2, buffer trimmed at 15 s"
+  },
+  "results": [
+    {
+      "name": "Whisper base.en offline",
+      "chunk_sec": null,
+      "clips": 73,
+      "failed": 0,
+      "wer": 0.093,
+      "rtf": 0.151,
+      "word_lag": {
+        "mean": null,
+        "median": null,
+        "p90": null
+      },
+      "finalize_lag": {
+        "mean": 0.995,
+        "median": 0.828,
+        "p90": 0.931
+      },
+      "first_partial": {
+        "mean": null,
+        "median": null,
+        "p90": null
+      },
+      "examples": [
+        {
+          "id": "1272-128104-0000",
+          "reference": "MISTER QUILTER IS THE APOSTLE OF THE MIDDLE CLASSES AND WE ARE GLAD TO WELCOME HIS GOSPEL",
+          "hypothesis": "Mr. Quilter is the apostle of the middle classes, and we are glad to welcome his gospel."
+        },
+        {
+          "id": "1272-128104-0001",
+          "reference": "NOR IS MISTER QUILTER'S MANNER LESS INTERESTING THAN HIS MATTER",
+          "hypothesis": "Nor is Mr. Quilter's manner less interesting than his matter."
+        },
+        {
+          "id": "1272-128104-0002",
+          "reference": "HE TELLS US THAT AT THIS FESTIVE SEASON OF THE YEAR WITH CHRISTMAS AND ROAST BEEF LOOMING BEFORE US SIMILES DRAWN FROM EATING AND ITS RESULTS OCCUR MOST READILY TO THE MIND",
+          "hypothesis": "He tells us that at this festive season of the year, with Christmas and roast beef looming before us, similes drawn from eating and its results occur most readily to the mind."
+        }
+      ]
+    },
+    {
+      "name": "Whisper base.en streaming 0.5 s",
+      "chunk_sec": 0.5,
+      "clips": 73,
+      "failed": 0,
+      "wer": 0.1174,
+      "rtf": 3.078,
+      "word_lag": {
+        "mean": 14.712,
+        "median": 11.142,
+        "p90": 24.53
+      },
+      "finalize_lag": {
+        "mean": 14.192,
+        "median": 12.15,
+        "p90": 22.676
+      },
+      "first_partial": {
+        "mean": 5.492,
+        "median": 5.333,
+        "p90": 9.623
+      },
+      "examples": [
+        {
+          "id": "1272-128104-0000",
+          "reference": "MISTER QUILTER IS THE APOSTLE OF THE MIDDLE CLASSES AND WE ARE GLAD TO WELCOME HIS GOSPEL",
+          "hypothesis": "Mr. Quilter is the apostle of the middle classes and we are glad to welcome his gospel."
+        },
+        {
+          "id": "1272-128104-0001",
+          "reference": "NOR IS MISTER QUILTER'S MANNER LESS INTERESTING THAN HIS MATTER",
+          "hypothesis": "Nor is Mr. Quilter's manner less interesting than his matter."
+        },
+        {
+          "id": "1272-128104-0002",
+          "reference": "HE TELLS US THAT AT THIS FESTIVE SEASON OF THE YEAR WITH CHRISTMAS AND ROAST BEEF LOOMING BEFORE US SIMILES DRAWN FROM EATING AND ITS RESULTS OCCUR MOST READILY TO THE MIND",
+          "hypothesis": "He tells us that at this festive season of the year, with Christmas and Rose beef looming before us, similes drawn from eating and its results occur most readily to the mind."
+        }
+      ]
+    },
+    {
+      "name": "Whisper base.en streaming 1 s",
+      "chunk_sec": 1.0,
+      "clips": 73,
+      "failed": 0,
+      "wer": 0.1017,
+      "rtf": 1.374,
+      "word_lag": {
+        "mean": 5.594,
+        "median": 3.163,
+        "p90": 9.709
+      },
+      "finalize_lag": {
+        "mean": 3.522,
+        "median": 2.036,
+        "p90": 7.241
+      },
+      "first_partial": {
+        "mean": 2.454,
+        "median": 2.013,
+        "p90": 4.541
+      },
+      "examples": [
+        {
+          "id": "1272-128104-0000",
+          "reference": "MISTER QUILTER IS THE APOSTLE OF THE MIDDLE CLASSES AND WE ARE GLAD TO WELCOME HIS GOSPEL",
+          "hypothesis": "Mr. Quilter is the apostle of the middle classes, and we are glad to welcome his gospel."
+        },
+        {
+          "id": "1272-128104-0001",
+          "reference": "NOR IS MISTER QUILTER'S MANNER LESS INTERESTING THAN HIS MATTER",
+          "hypothesis": "Nor is Mr. Quilter's manner less interesting than his matter."
+        },
+        {
+          "id": "1272-128104-0002",
+          "reference": "HE TELLS US THAT AT THIS FESTIVE SEASON OF THE YEAR WITH CHRISTMAS AND ROAST BEEF LOOMING BEFORE US SIMILES DRAWN FROM EATING AND ITS RESULTS OCCUR MOST READILY TO THE MIND",
+          "hypothesis": "He tells us that at this festive season of the year, with Christmas and roast beef looming before us, similes drawn from eating and its results occur most readily to the mind."
+        }
+      ]
+    },
+    {
+      "name": "Whisper base.en streaming 2 s",
+      "chunk_sec": 2.0,
+      "clips": 73,
+      "failed": 0,
+      "wer": 0.1061,
+      "rtf": 0.548,
+      "word_lag": {
+        "mean": 3.911,
+        "median": 3.658,
+        "p90": 5.635
+      },
+      "finalize_lag": {
+        "mean": 1.249,
+        "median": 0.924,
+        "p90": 1.538
+      },
+      "first_partial": {
+        "mean": 2.818,
+        "median": 2.789,
+        "p90": 2.827
+      },
+      "examples": [
+        {
+          "id": "1272-128104-0000",
+          "reference": "MISTER QUILTER IS THE APOSTLE OF THE MIDDLE CLASSES AND WE ARE GLAD TO WELCOME HIS GOSPEL",
+          "hypothesis": "Mr. Quilter is the apostle of the middle classes, and we are glad to welcome his gospel."
+        },
+        {
+          "id": "1272-128104-0001",
+          "reference": "NOR IS MISTER QUILTER'S MANNER LESS INTERESTING THAN HIS MATTER",
+          "hypothesis": "Nor is Mr. Quilter's manner less interesting than his matter."
+        },
+        {
+          "id": "1272-128104-0002",
+          "reference": "HE TELLS US THAT AT THIS FESTIVE SEASON OF THE YEAR WITH CHRISTMAS AND ROAST BEEF LOOMING BEFORE US SIMILES DRAWN FROM EATING AND ITS RESULTS OCCUR MOST READILY TO THE MIND",
+          "hypothesis": "He tells us that at this festive season of the year, with Christmas and Rose beef looming before us, similes drawn from eating and its results occur most readily to the mind."
+        }
+      ]
+    },
+    {
+      "name": "Whisper small.en offline",
+      "chunk_sec": null,
+      "clips": 73,
+      "failed": 0,
+      "wer": 0.0574,
+      "rtf": 0.431,
+      "word_lag": {
+        "mean": null,
+        "median": null,
+        "p90": null
+      },
+      "finalize_lag": {
+        "mean": 2.841,
+        "median": 2.737,
+        "p90": 2.952
+      },
+      "first_partial": {
+        "mean": null,
+        "median": null,
+        "p90": null
+      },
+      "examples": [
+        {
+          "id": "1272-128104-0000",
+          "reference": "MISTER QUILTER IS THE APOSTLE OF THE MIDDLE CLASSES AND WE ARE GLAD TO WELCOME HIS GOSPEL",
+          "hypothesis": "Mr. Quilter is the apostle of the middle classes, and we are glad to welcome his gospel."
+        },
+        {
+          "id": "1272-128104-0001",
+          "reference": "NOR IS MISTER QUILTER'S MANNER LESS INTERESTING THAN HIS MATTER",
+          "hypothesis": "Nor is Mr. Quilter's manner less interesting than his matter."
+        },
+        {
+          "id": "1272-128104-0002",
+          "reference": "HE TELLS US THAT AT THIS FESTIVE SEASON OF THE YEAR WITH CHRISTMAS AND ROAST BEEF LOOMING BEFORE US SIMILES DRAWN FROM EATING AND ITS RESULTS OCCUR MOST READILY TO THE MIND",
+          "hypothesis": "He tells us that at this festive season of the year, with Christmas and roast beef looming before us, similes drawn from eating and its results occur most readily to the mind."
+        }
+      ]
+    },
+    {
+      "name": "Whisper small.en streaming 1 s",
+      "chunk_sec": 1.0,
+      "clips": 73,
+      "failed": 0,
+      "wer": 0.067,
+      "rtf": 3.899,
+      "word_lag": {
+        "mean": 19.826,
+        "median": 14.478,
+        "p90": 40.337
+      },
+      "finalize_lag": {
+        "mean": 20.106,
+        "median": 15.724,
+        "p90": 36.463
+      },
+      "first_partial": {
+        "mean": 4.499,
+        "median": 4.258,
+        "p90": 4.429
+      },
+      "examples": [
+        {
+          "id": "1272-128104-0000",
+          "reference": "MISTER QUILTER IS THE APOSTLE OF THE MIDDLE CLASSES AND WE ARE GLAD TO WELCOME HIS GOSPEL",
+          "hypothesis": "Mr. Quilter is the apostle of the middle classes, and we are glad to welcome his gospel."
+        },
+        {
+          "id": "1272-128104-0001",
+          "reference": "NOR IS MISTER QUILTER'S MANNER LESS INTERESTING THAN HIS MATTER",
+          "hypothesis": "Nor is Mr. Quilter's manner less interesting than his matter."
+        },
+        {
+          "id": "1272-128104-0002",
+          "reference": "HE TELLS US THAT AT THIS FESTIVE SEASON OF THE YEAR WITH CHRISTMAS AND ROAST BEEF LOOMING BEFORE US SIMILES DRAWN FROM EATING AND ITS RESULTS OCCUR MOST READILY TO THE MIND",
+          "hypothesis": "He tells us that at this festive season of the year with Christmas and roast beef looming before us, similes drawn from eating and its results occur most readily to the mind."
+        }
+      ]
+    },
+    {
+      "name": "Emformer RNN-T streaming 0.16 s",
+      "chunk_sec": 0.16,
+      "clips": 73,
+      "failed": 0,
+      "wer": 0.0748,
+      "rtf": 0.575,
+      "word_lag": {
+        "mean": 0.244,
+        "median": 0.25,
+        "p90": 0.273
+      },
+      "finalize_lag": {
+        "mean": 0.176,
+        "median": 0.174,
+        "p90": 0.219
+      },
+      "first_partial": {
+        "mean": 1.32,
+        "median": 1.364,
+        "p90": 1.401
+      },
+      "examples": [
+        {
+          "id": "1272-128104-0000",
+          "reference": "MISTER QUILTER IS THE APOSTLE OF THE MIDDLE CLASSES AND WE ARE GLAD TO WELCOME HIS GOSPEL",
+          "hypothesis": "mister quilter is the apostle of the middle classes and we are glad to welcome his gospel"
+        },
+        {
+          "id": "1272-128104-0001",
+          "reference": "NOR IS MISTER QUILTER'S MANNER LESS INTERESTING THAN HIS MATTER",
+          "hypothesis": "nor is mister kilter's manner less interesting than his matter"
+        },
+        {
+          "id": "1272-128104-0002",
+          "reference": "HE TELLS US THAT AT THIS FESTIVE SEASON OF THE YEAR WITH CHRISTMAS AND ROAST BEEF LOOMING BEFORE US SIMILES DRAWN FROM EATING AND ITS RESULTS OCCUR MOST READILY TO THE MIND",
+          "hypothesis": "he tells us that at this festive season of the year with christmas and a roast beef looming before us similes drawn from eating and its results occur most readily to the mind"
+        }
+      ]
+    }
+  ]
+}

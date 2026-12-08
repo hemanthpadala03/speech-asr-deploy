@@ -19,6 +19,11 @@ def load_librispeech_dummy(cache_dir: Path, limit: int = 0) -> list[dict]:
     index = cache_dir / "index.json"
     if index.exists():
         items = json.loads(index.read_text(encoding="utf-8"))
+        # The index may have been written on another machine: look files up next to it.
+        for i in items:
+            local = cache_dir / Path(i["path"].replace("\\", "/")).name
+            if not Path(i["path"]).exists() and local.exists():
+                i["path"] = str(local)
         if all(Path(i["path"]).exists() for i in items):
             return items[:limit] if limit else items
 

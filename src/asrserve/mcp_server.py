@@ -192,6 +192,12 @@ def get_summary(meeting: str = "latest", ctx: Context | None = None) -> dict[str
     return _run("get_summary", {"meeting": _scope(meeting)}, ctx)
 
 
+@mcp.tool(title="Speaker talk time")
+def get_speaker_stats(meeting: str = "latest", ctx: Context | None = None) -> dict[str, Any]:
+    """Talk time, turns and words per speaker in a meeting with speaker labels ("latest", "M1"...)."""
+    return _run("get_speaker_stats", {"meeting": _scope(meeting)}, ctx)
+
+
 def main() -> None:
     mcp.run("stdio")
 

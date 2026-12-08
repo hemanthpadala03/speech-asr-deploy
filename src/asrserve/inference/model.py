@@ -37,6 +37,7 @@ class TranscriptSegment:
     text: str
     avg_logprob: float | None = None
     no_speech_prob: float | None = None
+    words: list[tuple[float, float, str]] | None = None  # only with word_timestamps=True
 
 
 @dataclass
@@ -107,6 +108,7 @@ class WhisperASR:
         vad_filter: bool | None = None,
         batch_size: int | None = None,
         beam_size: int | None = None,
+        word_timestamps: bool = False,
     ) -> TranscriptionResult:
         vad = self.vad_filter if vad_filter is None else vad_filter
         batch = self.batch_size if batch_size is None else batch_size
@@ -117,12 +119,14 @@ class WhisperASR:
         if batch > 0:
             # The batched pipeline always uses VAD to cut the audio into chunks.
             segments, info = self._pipeline().transcribe(
-                audio_path, batch_size=batch, beam_size=beam, vad_parameters=vad_params
+                audio_path, batch_size=batch, beam_size=beam, vad_parameters=vad_params,
+                word_timestamps=word_timestamps,
             )
             vad = True
         else:
             segments, info = self._model.transcribe(
-                audio_path, beam_size=beam, vad_filter=vad, vad_parameters=vad_params if vad else None
+                audio_path, beam_size=beam, vad_filter=vad, vad_parameters=vad_params if vad else None,
+                word_timestamps=word_timestamps,
             )
         # `segments` is a lazy generator: decoding happens while we iterate.
         seg_list = [
@@ -132,6 +136,7 @@ class WhisperASR:
                 text=s.text.strip(),
                 avg_logprob=round(s.avg_logprob, 3),
                 no_speech_prob=round(s.no_speech_prob, 3),
+                words=[(round(w.start, 2), round(w.end, 2), w.word) for w in s.words] if word_timestamps and s.words else None,
             )
             for s in segments
         ]
@@ -153,6 +158,7 @@ class WhisperASR:
                 "vad_filter": vad,
                 "batch_size": batch,
                 "beam_size": beam,
+                "word_timestamps": word_timestamps,
             },
         )
 
